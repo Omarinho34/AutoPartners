@@ -1,0 +1,26 @@
+# Dépendances
+node_modules/
+
+# Variables d'env (DATABASE_URL etc.)
+.env
+.env.local
+.env.*.local
+
+# Prisma — client généré
+node_modules/.prisma/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS / éditeurs
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.iml
+
+# Build / cache
+dist/
+build/
+.cache/

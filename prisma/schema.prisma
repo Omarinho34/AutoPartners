@@ -1,0 +1,258 @@
+// Garage Co. — schéma de données
+// Source de vérité unique. Pour modifier le schéma :
+//   1. éditer ce fichier
+//   2. npx prisma migrate dev --name <description_courte>
+//   3. Prisma génère une migration SQL diff et l'applique
+//
+// Les CHECKs PostgreSQL, les triggers updated_at et les vues d'agrégat
+// ne sont pas exprimables en Prisma : ils vivent dans la migration
+// 20260511120100_constraints_and_views.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─── USERS ────────────────────────────────────────────────────────────────
+
+model User {
+  id        String   @id
+  name      String
+  email     String   @unique
+  role      String   @default("associé")
+  avatarUrl String?  @map("avatar_url")
+  joinedAt  DateTime @default(now()) @db.Date @map("joined_at")
+  createdAt DateTime @default(now())          @map("created_at")
+  updatedAt DateTime @updatedAt               @map("updated_at")
+
+  propositionsPosted    Proposition[]        @relation("PropositionAuthor")
+  propositionVotes      PropositionVote[]
+  propositionComments   PropositionComment[]
+  projectInvestments    ProjectInvestment[]
+  projectExpensesDone   ProjectExpense[]
+  activities            Activity[]
+
+  @@map("users")
+}
+
+// ─── PROPOSITIONS ─────────────────────────────────────────────────────────
+
+enum PropositionStatus {
+  vote
+  accepted
+  rejected
+}
+
+model Proposition {
+  id          String            @id
+  title       String
+  year        Int
+  km          Int
+  askPrice    Int               @map("ask_price")
+  location    String?
+  source      String            @default("Leboncoin")
+  listingUrl  String?           @map("listing_url")
+  postedBy    String            @map("posted_by")
+  notes       String?
+  status      PropositionStatus @default(vote)
+  decidedAt   DateTime?         @map("decided_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt      @map("updated_at")
+
+  author     User                 @relation("PropositionAuthor", fields: [postedBy], references: [id])
+  votes      PropositionVote[]
+  comments   PropositionComment[]
+  photos     PropositionPhoto[]
+  projects   Project[]
+  activities Activity[]
+
+  @@index([status])
+  @@index([postedBy])
+  @@map("propositions")
+}
+
+model PropositionVote {
+  propositionId String    @map("proposition_id")
+  userId        String    @map("user_id")
+  voteIn        Boolean?  @map("vote_in")        // null = en attente, true = pour, false = contre
+  amount        Int       @default(0)
+  votedAt       DateTime? @map("voted_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt      @map("updated_at")
+
+  proposition Proposition @relation(fields: [propositionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@id([propositionId, userId])
+  @@index([userId])
+  @@map("proposition_votes")
+}
+
+model PropositionComment {
+  id            BigInt   @id @default(autoincrement())
+  propositionId String   @map("proposition_id")
+  userId        String   @map("user_id")
+  body          String
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  proposition Proposition @relation(fields: [propositionId], references: [id], onDelete: Cascade)
+  user        User        @relation(fields: [userId], references: [id])
+
+  @@index([propositionId, createdAt])
+  @@map("proposition_comments")
+}
+
+model PropositionPhoto {
+  id            BigInt   @id @default(autoincrement())
+  propositionId String   @map("proposition_id")
+  url           String
+  label         String?
+  position      Int      @default(0)
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  proposition Proposition @relation(fields: [propositionId], references: [id], onDelete: Cascade)
+
+  @@index([propositionId, position])
+  @@map("proposition_photos")
+}
+
+// ─── PROJECTS ─────────────────────────────────────────────────────────────
+
+enum ProjectState {
+  repair
+  ready
+  listed
+  sold
+}
+
+model Project {
+  id              String       @id
+  propositionId   String?      @map("proposition_id") // d'où il vient, null si saisi à la main
+  title           String
+  year            Int
+  km              Int
+  state           ProjectState @default(repair)
+
+  askPrice        Int          @map("ask_price")      // prix d'annonce vu à l'achat
+  boughtPrice     Int          @map("bought_price")
+  targetSell      Int?         @map("target_sell")
+  soldPrice       Int?         @map("sold_price")
+
+  boughtAt        DateTime     @db.Date @map("bought_at")
+  listedAt        DateTime?    @db.Date @map("listed_at")
+  soldAt          DateTime?    @db.Date @map("sold_at")
+
+  listingViews    Int          @default(0) @map("listing_views")
+  listingMessages Int          @default(0) @map("listing_messages")
+  listingFavs     Int          @default(0) @map("listing_favs")
+
+  createdAt       DateTime     @default(now()) @map("created_at")
+  updatedAt       DateTime     @updatedAt      @map("updated_at")
+
+  proposition Proposition?        @relation(fields: [propositionId], references: [id])
+  investments ProjectInvestment[]
+  expenses    ProjectExpense[]
+  photos      ProjectPhoto[]
+  activities  Activity[]
+
+  @@index([state])
+  @@index([boughtAt])
+  @@index([soldAt])
+  @@index([propositionId])
+  @@map("projects")
+}
+
+model ProjectInvestment {
+  projectId String   @map("project_id")
+  userId    String   @map("user_id")
+  amount    Int
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt      @map("updated_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@id([projectId, userId])
+  @@index([userId])
+  @@map("project_investments")
+}
+
+model ProjectExpense {
+  id        BigInt    @id @default(autoincrement())
+  projectId String    @map("project_id")
+  label     String
+  cost      Int
+  done      Boolean   @default(false)
+  doneAt    DateTime? @db.Date @map("done_at")
+  byUserId  String?   @map("by_user_id")
+  notes     String?
+  position  Int       @default(0)
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt      @map("updated_at")
+
+  project    Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user       User?      @relation(fields: [byUserId], references: [id])
+  activities Activity[]
+
+  @@index([projectId, position])
+  @@map("project_expenses")
+}
+
+enum ProjectPhotoPhase {
+  before
+  after
+  listing
+}
+
+model ProjectPhoto {
+  id        BigInt             @id @default(autoincrement())
+  projectId String             @map("project_id")
+  url       String
+  label     String?
+  phase     ProjectPhotoPhase?
+  position  Int                @default(0)
+  createdAt DateTime           @default(now()) @map("created_at")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, position])
+  @@map("project_photos")
+}
+
+// ─── ACTIVITY FEED ────────────────────────────────────────────────────────
+
+enum ActivityType {
+  proposition
+  vote
+  task
+  expense
+  listing
+  sold
+  comment
+}
+
+model Activity {
+  id            BigInt       @id @default(autoincrement())
+  userId        String       @map("user_id")
+  type          ActivityType
+  itemLabel     String       @map("item_label")
+  propositionId String?      @map("proposition_id")
+  projectId     String?      @map("project_id")
+  expenseId     BigInt?      @map("expense_id")
+  metadata      Json         @default("{}")
+  createdAt     DateTime     @default(now()) @map("created_at")
+
+  user        User            @relation(fields: [userId],        references: [id])
+  proposition Proposition?    @relation(fields: [propositionId], references: [id], onDelete: SetNull)
+  project     Project?        @relation(fields: [projectId],     references: [id], onDelete: SetNull)
+  expense     ProjectExpense? @relation(fields: [expenseId],     references: [id], onDelete: SetNull)
+
+  @@index([createdAt(sort: Desc)])
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([type, createdAt(sort: Desc)])
+  @@map("activities")
+}
