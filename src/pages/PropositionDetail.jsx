@@ -1,15 +1,97 @@
-// PropositionDetail — fiche détaillée d'une proposition (vote + budget + simulation)
+// PropositionDetail — fiche détaillée d'une proposition (vote + budget +
+// simulation + discussion). Toutes les actions sont câblées sur l'API :
+//   - voter pour / contre + ajuster son budget
+//   - poster un commentaire
+//   - valider ou rejeter l'annonce
 
 const PropositionDetailPage = ({ id, setRoute }) => {
   const p = window.PROPOSITIONS.find(x => x.id === id) || window.PROPOSITIONS[0];
+  const myVote = p.votes[window.ME] || { in: null, amount: 0 };
+
+  // ─── États locaux pour les inputs ─────────────────────────────────────
+  const [budget,   setBudget]   = React.useState(String(myVote.amount || 0));
+  const [busyVote, setBusyVote] = React.useState(false);
+  const [busyDec,  setBusyDec]  = React.useState(false);
+  const [draft,    setDraft]    = React.useState("");
+  const [busyMsg,  setBusyMsg]  = React.useState(false);
+
   const totalBudget = Object.values(p.votes).reduce((a, v) => a + v.amount, 0);
+
+  // ─── Handlers ─────────────────────────────────────────────────────────
+  async function castVote(voteIn) {
+    setBusyVote(true);
+    try {
+      await window.API.postJSON(`/api/propositions/${p.id}/vote`, {
+        voteIn,
+        amount: voteIn === true ? Number(budget) || 0 : 0,
+      });
+      await window.API.refresh(["proposition", "propositions", "activities", "nav"]);
+      window.AppUI?.notice(
+        voteIn === true ? "Vote enregistré." :
+        voteIn === false ? "Refus enregistré." :
+        "Vote remis en attente."
+      );
+    } catch (e) {
+      window.AppUI?.notice(`Erreur : ${e.message}`);
+    } finally {
+      setBusyVote(false);
+    }
+  }
+
+  async function decide(status) {
+    if (!confirm(status === "accepted"
+      ? "Valider l'achat de cette annonce ?"
+      : "Rejeter cette annonce ?")) return;
+    setBusyDec(true);
+    try {
+      await window.API.patchJSON(`/api/propositions/${p.id}`, { status });
+      await window.API.refresh(["proposition", "propositions", "activities", "nav"]);
+      window.AppUI?.notice(status === "accepted" ? "Annonce validée." : "Annonce rejetée.");
+    } catch (e) {
+      window.AppUI?.notice(`Erreur : ${e.message}`);
+    } finally {
+      setBusyDec(false);
+    }
+  }
+
+  async function sendComment(e) {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    setBusyMsg(true);
+    try {
+      await window.API.postJSON(`/api/propositions/${p.id}/comments`, { body: draft.trim() });
+      setDraft("");
+      await window.API.refresh(["comments", "proposition"]);
+    } catch (err) {
+      window.AppUI?.notice(`Erreur : ${err.message}`);
+    } finally {
+      setBusyMsg(false);
+    }
+  }
+
+  const isDecided = p.status !== "vote";
+
   return (
     <>
       <Topbar crumbs={["Atelier", "Propositions", p.title]}
         actions={
           <>
-            <button type="button" className="tb-btn" onClick={() => window.AppUI?.notice("Le rejet d'annonce arrive bientôt.")}><Icon name="x" size={13} /> Rejeter</button>
-            <button type="button" className="tb-btn tb-btn-primary" onClick={() => window.AppUI?.notice("La validation d'achat arrive bientôt.")}><Icon name="check" size={13} /> Valider l'achat</button>
+            <button
+              type="button"
+              className="tb-btn"
+              disabled={busyDec || isDecided}
+              onClick={() => decide("rejected")}
+            >
+              <Icon name="x" size={13} /> Rejeter
+            </button>
+            <button
+              type="button"
+              className="tb-btn tb-btn-primary"
+              disabled={busyDec || isDecided}
+              onClick={() => decide("accepted")}
+            >
+              <Icon name="check" size={13} /> {isDecided ? `Statut : ${p.status}` : "Valider l'achat"}
+            </button>
           </>
         } />
       <div className="content">
@@ -49,7 +131,7 @@ const PropositionDetailPage = ({ id, setRoute }) => {
                     </div>
                     <div>
                       <div className="tiny">Posté par</div>
-                      <div className="hstack" style={{ marginTop: 6 }}><Avatar id={p.postedBy} /> <span>{window.USER_BY_ID(p.postedBy).name}</span> <span className="muted mono" style={{ fontSize: 11 }}>{p.postedAt}</span></div>
+                      <div className="hstack" style={{ marginTop: 6 }}><Avatar id={p.postedBy} /> <span>{window.USER_BY_ID(p.postedBy)?.name || p.postedBy}</span> <span className="muted mono" style={{ fontSize: 11 }}>{p.postedAt}</span></div>
                     </div>
                   </div>
                   <div className="divider"></div>
@@ -63,18 +145,34 @@ const PropositionDetailPage = ({ id, setRoute }) => {
               <div className="card">
                 <div className="card-head">
                   <div className="card-title">Discussion</div>
-                  <span className="muted mono" style={{ fontSize: 11 }}>{p.comments} messages</span>
+                  <span className="muted mono" style={{ fontSize: 11 }}>{(window.COMMENTS || []).length} messages</span>
                 </div>
                 <div style={{ padding: "4px 18px 6px" }}>
-                  <Comment who="ilyece" time="il y a 2h" text="Embrayage refait, ça c'est bon. Par contre l'aile droite m'a l'air enfoncée, j'irais voir avant." />
-                  <Comment who="youssef" time="il y a 1h" text="Tu peux demander si c'est négociable à 2900 ? À ce prix-là je suis chaud." />
-                  <Comment who="omar" time="il y a 35min" text="Ok je l'appelle ce soir. Si c'est OK pour 2900 on est large." />
+                  {(window.COMMENTS || []).length === 0 && (
+                    <div className="muted" style={{ padding: "12px 0", fontSize: 12 }}>Aucun message pour l'instant.</div>
+                  )}
+                  {(window.COMMENTS || []).map(c => (
+                    <Comment key={c.id} who={c.who} time={c.time} text={c.body} />
+                  ))}
                 </div>
-                <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border-soft)", display: "flex", gap: 10 }}>
+                <form onSubmit={sendComment} style={{ padding: "12px 18px", borderTop: "1px solid var(--border-soft)", display: "flex", gap: 10 }}>
                   <Avatar id={window.ME} size={28} />
-                  <div className="input" style={{ flex: 1, color: "var(--fg-3)" }}>Écrire un message…</div>
-                  <button type="button" className="btn btn-primary btn-sm" onClick={() => window.AppUI?.notice("L'envoi de message arrive bientôt.")}>Envoyer</button>
-                </div>
+                  <input
+                    className="input"
+                    style={{ flex: 1 }}
+                    placeholder="Écrire un message…"
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    disabled={busyMsg}
+                  />
+                  <button
+                    type="submit"
+                    className="btn btn-primary btn-sm"
+                    disabled={busyMsg || !draft.trim()}
+                  >
+                    {busyMsg ? "…" : "Envoyer"}
+                  </button>
+                </form>
               </div>
             </div>
 
@@ -89,7 +187,7 @@ const PropositionDetailPage = ({ id, setRoute }) => {
                 </div>
                 <div style={{ padding: "8px 18px" }}>
                   {window.USERS.map(u => {
-                    const v = p.votes[u.id];
+                    const v = p.votes[u.id] || { in: null, amount: 0 };
                     const ratio = totalBudget ? v.amount / totalBudget : 0;
                     return (
                       <div key={u.id} className="vote-row">
@@ -132,13 +230,39 @@ const PropositionDetailPage = ({ id, setRoute }) => {
                 </div>
                 <div className="card-pad vstack">
                   <div className="hstack" style={{ gap: 8 }}>
-                    <button type="button" className="btn" style={{ flex: 1 }} onClick={() => window.AppUI?.notice("Le vote arrive bientôt.")}><Icon name="check" size={13} stroke={2} /> Je suis partant</button>
-                    <button type="button" className="btn" style={{ flex: 1 }} onClick={() => window.AppUI?.notice("Le vote arrive bientôt.")}><Icon name="x" size={13} stroke={2} /> Pas pour moi</button>
+                    <button
+                      type="button"
+                      className={`btn ${myVote.in === true ? "btn-primary" : ""}`}
+                      style={{ flex: 1 }}
+                      disabled={busyVote}
+                      onClick={() => castVote(true)}
+                    >
+                      <Icon name="check" size={13} stroke={2} /> Je suis partant
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn ${myVote.in === false ? "btn-primary" : ""}`}
+                      style={{ flex: 1 }}
+                      disabled={busyVote}
+                      onClick={() => castVote(false)}
+                    >
+                      <Icon name="x" size={13} stroke={2} /> Pas pour moi
+                    </button>
                   </div>
                   <div className="field">
                     <label className="field-lbl">Mon budget pour cette annonce</label>
                     <div className="input-suffix">
-                      <input className="input mono" defaultValue="600" />
+                      <input
+                        type="number"
+                        min={0}
+                        className="input mono"
+                        value={budget}
+                        onChange={(e) => setBudget(e.target.value)}
+                        onBlur={() => {
+                          // Si je suis déjà "partant", on push le nouveau montant
+                          if (myVote.in === true) castVote(true);
+                        }}
+                      />
                       <span>€</span>
                     </div>
                   </div>

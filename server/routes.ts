@@ -229,7 +229,296 @@ api.get("/stats/monthly", wrap(async (_req, res) => {
   })));
 }));
 
-// ─── helpers ─────────────────────────────────────────────────────────────
+// ═════════════════════════════════════════════════════════════════════════
+// ROUTES D'ÉCRITURE
+// ═════════════════════════════════════════════════════════════════════════
+
+// Petits helpers de validation — on ne sort pas d'usine, juste les checks
+// nécessaires pour ne pas exploser sur des inputs farfelus.
+const asInt = (v: unknown, fallback = 0): number => {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.round(n) : fallback;
+};
+const asStr = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+
+// ─── PROPOSITIONS — écriture ────────────────────────────────────────────
+
+// POST /api/propositions
+// Crée une nouvelle annonce, postedBy = utilisateur connecté.
+api.post("/propositions", wrap(async (req, res) => {
+  const userId = me(req);
+  const title    = asStr(req.body?.title);
+  const year     = asInt(req.body?.year);
+  const km       = asInt(req.body?.km);
+  const askPrice = asInt(req.body?.askPrice);
+  if (!title || !year || km < 0 || askPrice <= 0) {
+    return res.status(400).json({ error: "title, year, km, askPrice requis" });
+  }
+
+  // ID lisible : prochain p-XXX en fonction des existants
+  const last = await prisma.proposition.findMany({
+    where: { id: { startsWith: "p-" } },
+    orderBy: { id: "desc" },
+    take: 1,
+  });
+  const nextNum = last[0] ? Number(last[0].id.slice(2)) + 1 : 1;
+  const id = `p-${String(nextNum).padStart(3, "0")}`;
+
+  const p = await prisma.proposition.create({
+    data: {
+      id,
+      title,
+      year,
+      km,
+      askPrice,
+      location:   asStr(req.body?.location) || null,
+      source:     asStr(req.body?.source) || "Leboncoin",
+      listingUrl: asStr(req.body?.listingUrl) || null,
+      notes:      asStr(req.body?.notes) || null,
+      postedBy:   userId,
+    },
+  });
+  await prisma.activity.create({
+    data: { userId, type: "proposition", itemLabel: p.title, propositionId: p.id },
+  });
+  res.status(201).json({ id: p.id });
+}));
+
+// PATCH /api/propositions/:id
+// Pour l'instant on n'autorise que le changement de status (accept / reject).
+api.patch("/propositions/:id", wrap(async (req, res) => {
+  const userId = me(req);
+  const id     = String(req.params.id);
+  const status = asStr(req.body?.status);
+  if (!["accepted", "rejected"].includes(status)) {
+    return res.status(400).json({ error: "status doit être accepted ou rejected" });
+  }
+  const p = await prisma.proposition.update({
+    where: { id },
+    data:  { status: status as any, decidedAt: new Date() },
+  });
+  await prisma.activity.create({
+    data: { userId, type: "vote", itemLabel: `${p.title} — ${status}`, propositionId: id },
+  });
+  res.status(204).end();
+}));
+
+// POST /api/propositions/:id/vote
+// Upsert sur le couple (proposition, user). voteIn null = en attente.
+api.post("/propositions/:id/vote", wrap(async (req, res) => {
+  const userId = me(req);
+  const id     = String(req.params.id);
+  const voteInRaw = req.body?.voteIn;
+  const voteIn: boolean | null =
+    voteInRaw === true || voteInRaw === false ? voteInRaw : null;
+  const amount = voteIn === true ? Math.max(0, asInt(req.body?.amount)) : 0;
+
+  await prisma.propositionVote.upsert({
+    where:  { propositionId_userId: { propositionId: id, userId } },
+    update: { voteIn, amount, votedAt: new Date() },
+    create: { propositionId: id, userId, voteIn, amount, votedAt: new Date() },
+  });
+
+  // Pas d'entrée activity ici — trop bruyant si chacun ajuste son montant.
+  res.status(204).end();
+}));
+
+// POST /api/propositions/:id/comments
+api.post("/propositions/:id/comments", wrap(async (req, res) => {
+  const userId = me(req);
+  const id     = String(req.params.id);
+  const body   = asStr(req.body?.body);
+  if (!body) return res.status(400).json({ error: "body requis" });
+
+  const c = await prisma.propositionComment.create({
+    data: { propositionId: id, userId, body },
+  });
+  res.status(201).json({ id: Number(c.id) });
+}));
+
+// ─── PROJECTS — écriture ─────────────────────────────────────────────────
+
+// POST /api/projects
+// Création directe (sans proposition liée). Pour créer un projet à partir
+// d'une proposition acceptée, on passe propositionId.
+api.post("/projects", wrap(async (req, res) => {
+  const userId = me(req);
+  const title       = asStr(req.body?.title);
+  const year        = asInt(req.body?.year);
+  const km          = asInt(req.body?.km);
+  const boughtPrice = asInt(req.body?.boughtPrice);
+  const askPrice    = asInt(req.body?.askPrice, boughtPrice);
+  const boughtAtRaw = asStr(req.body?.boughtAt);
+  const boughtAt    = boughtAtRaw ? new Date(boughtAtRaw) : new Date();
+  const targetSell  = req.body?.targetSell != null ? asInt(req.body.targetSell) : null;
+  const propositionId = asStr(req.body?.propositionId) || null;
+  if (!title || !year || boughtPrice <= 0) {
+    return res.status(400).json({ error: "title, year, boughtPrice requis" });
+  }
+
+  // Génère le prochain v-XXX.
+  const last = await prisma.project.findMany({
+    where: { id: { startsWith: "v-" }, NOT: { id: { startsWith: "v-h" } } },
+    orderBy: { id: "desc" },
+    take: 1,
+  });
+  const nextNum = last[0] ? Number(last[0].id.slice(2)) + 1 : 1;
+  const id = `v-${String(nextNum).padStart(3, "0")}`;
+
+  const p = await prisma.project.create({
+    data: {
+      id,
+      title,
+      year,
+      km,
+      state: "repair",
+      askPrice,
+      boughtPrice,
+      targetSell,
+      boughtAt,
+      propositionId,
+    },
+  });
+  await prisma.activity.create({
+    data: { userId, type: "task", itemLabel: `Acquisition : ${p.title}`, projectId: p.id },
+  });
+  res.status(201).json({ id: p.id });
+}));
+
+// PATCH /api/projects/:id
+// Modifications libres : state, targetSell, listedAt, soldAt, soldPrice…
+// Les CHECK en DB gardent la cohérence (state=sold ⇒ soldAt+soldPrice).
+api.patch("/projects/:id", wrap(async (req, res) => {
+  const userId = me(req);
+  const id     = String(req.params.id);
+  const data: any = {};
+
+  if (req.body?.state !== undefined) {
+    const s = asStr(req.body.state);
+    if (!["repair", "ready", "listed", "sold"].includes(s)) {
+      return res.status(400).json({ error: "state invalide" });
+    }
+    data.state = s;
+    // Auto-renseigne les dates au moment du changement d'état.
+    if (s === "listed") data.listedAt = data.listedAt ?? new Date();
+    if (s === "sold")   data.soldAt   = data.soldAt   ?? new Date();
+  }
+  if (req.body?.targetSell !== undefined) data.targetSell = asInt(req.body.targetSell);
+  if (req.body?.soldPrice  !== undefined) data.soldPrice  = asInt(req.body.soldPrice);
+  if (req.body?.listedAt   !== undefined) data.listedAt   = new Date(asStr(req.body.listedAt));
+  if (req.body?.soldAt     !== undefined) data.soldAt     = new Date(asStr(req.body.soldAt));
+
+  if (Object.keys(data).length === 0) {
+    return res.status(400).json({ error: "rien à mettre à jour" });
+  }
+
+  const before = await prisma.project.findUnique({ where: { id } });
+  if (!before) return res.status(404).json({ error: "project not found" });
+
+  const p = await prisma.project.update({ where: { id }, data });
+
+  // Activité spécifique pour les changements d'état importants.
+  if (data.state && data.state !== before.state) {
+    const kind: any = data.state === "listed" ? "listing"
+                    : data.state === "sold"   ? "sold"
+                    : "task";
+    const label = data.state === "sold"
+      ? `${p.title} — ${p.soldPrice ?? 0} €`
+      : `${p.title}`;
+    await prisma.activity.create({
+      data: { userId, type: kind, itemLabel: label, projectId: id },
+    });
+  }
+  res.status(204).end();
+}));
+
+// POST /api/projects/:id/expenses
+api.post("/projects/:id/expenses", wrap(async (req, res) => {
+  const userId    = me(req);
+  const projectId = String(req.params.id);
+  const label     = asStr(req.body?.label);
+  const cost      = asInt(req.body?.cost);
+  const done      = req.body?.done === true;
+  if (!label || cost < 0) {
+    return res.status(400).json({ error: "label et cost requis" });
+  }
+
+  // Position = max actuel + 1
+  const last = await prisma.projectExpense.findMany({
+    where: { projectId }, orderBy: { position: "desc" }, take: 1,
+  });
+  const position = (last[0]?.position ?? 0) + 1;
+
+  const e = await prisma.projectExpense.create({
+    data: {
+      projectId,
+      label,
+      cost,
+      done,
+      position,
+      ...(done ? { doneAt: new Date(), byUserId: userId } : {}),
+    },
+  });
+  await prisma.activity.create({
+    data: { userId, type: "expense", itemLabel: label, projectId, expenseId: e.id },
+  });
+  res.status(201).json({ id: Number(e.id) });
+}));
+
+// PATCH /api/projects/:id/expenses/:expenseId
+// Toggle done / modifier le libellé ou le coût.
+api.patch("/projects/:id/expenses/:expenseId", wrap(async (req, res) => {
+  const userId    = me(req);
+  const expenseId = BigInt(String(req.params.expenseId));
+  const data: any = {};
+
+  if (req.body?.done !== undefined) {
+    const done = req.body.done === true;
+    data.done = done;
+    if (done) {
+      data.doneAt   = new Date();
+      data.byUserId = userId;
+    } else {
+      data.doneAt   = null;
+      data.byUserId = null;
+    }
+  }
+  if (req.body?.label !== undefined) data.label = asStr(req.body.label);
+  if (req.body?.cost  !== undefined) data.cost  = asInt(req.body.cost);
+
+  if (Object.keys(data).length === 0) {
+    return res.status(400).json({ error: "rien à mettre à jour" });
+  }
+
+  const before = await prisma.projectExpense.findUnique({ where: { id: expenseId } });
+  const e = await prisma.projectExpense.update({ where: { id: expenseId }, data });
+
+  // Activité seulement quand on bascule done false → true (pas de bruit
+  // sur les éditions de coût).
+  if (data.done === true && before?.done === false) {
+    await prisma.activity.create({
+      data: {
+        userId,
+        type: "task",
+        itemLabel: e.label,
+        projectId: e.projectId,
+        expenseId: e.id,
+      },
+    });
+  }
+  res.status(204).end();
+}));
+
+// DELETE /api/projects/:id/expenses/:expenseId
+api.delete("/projects/:id/expenses/:expenseId", wrap(async (req, res) => {
+  const expenseId = BigInt(String(req.params.expenseId));
+  await prisma.projectExpense.delete({ where: { id: expenseId } });
+  res.status(204).end();
+}));
+
+// ═════════════════════════════════════════════════════════════════════════
+// helpers
+// ═════════════════════════════════════════════════════════════════════════
 
 function activityVerb(type: string): string {
   switch (type) {

@@ -1,4 +1,9 @@
-// ProjectDetail — fiche détaillée d'un projet en cours (réparations, ratios, timeline)
+// ProjectDetail — fiche détaillée d'un projet en cours.
+// Toutes les actions sont câblées :
+//   - cocher / décocher une dépense
+//   - ajouter une dépense (formulaire inline)
+//   - modifier le prix de revente cible
+//   - faire avancer l'état (repair → ready → listed → sold)
 
 const ProjectDetailPage = ({ id, setRoute }) => {
   const p = window.PROJECTS.find(x => x.id === id) || window.PROJECTS[0];
@@ -6,14 +11,119 @@ const ProjectDetailPage = ({ id, setRoute }) => {
   const totalInvest = t.invest;
   const stateInfo = window.STATES[p.state];
 
+  // États locaux
+  const [target,  setTarget]  = React.useState(String(p.targetSell ?? ""));
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [newLbl,  setNewLbl]  = React.useState("");
+  const [newCost, setNewCost] = React.useState("");
+  const [newDone, setNewDone] = React.useState(false);
+  const [busy,    setBusy]    = React.useState(false);
+
+  const refresh = () => window.API.refresh(["project", "projects", "activities", "nav", "monthly"]);
+
+  // ─── Handlers ─────────────────────────────────────────────────────────
+  async function toggleExpense(expense) {
+    setBusy(true);
+    try {
+      // Les ids côté front sont "e<bigint>", il faut renvoyer l'id numérique.
+      const expenseId = expense.id.replace(/^e/, "");
+      await window.API.patchJSON(
+        `/api/projects/${p.id}/expenses/${expenseId}`,
+        { done: !expense.done }
+      );
+      await refresh();
+    } catch (e) {
+      window.AppUI?.notice(`Erreur : ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function addExpense(e) {
+    e.preventDefault();
+    if (!newLbl.trim() || !newCost) return;
+    setBusy(true);
+    try {
+      await window.API.postJSON(`/api/projects/${p.id}/expenses`, {
+        label: newLbl.trim(),
+        cost:  Number(newCost),
+        done:  newDone,
+      });
+      setNewLbl(""); setNewCost(""); setNewDone(false); setAddOpen(false);
+      await refresh();
+      window.AppUI?.notice("Dépense ajoutée.");
+    } catch (err) {
+      window.AppUI?.notice(`Erreur : ${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function saveTarget() {
+    const next = Number(target);
+    if (!Number.isFinite(next) || next < 0) {
+      window.AppUI?.notice("Prix de revente invalide.");
+      setTarget(String(p.targetSell ?? ""));
+      return;
+    }
+    if (next === (p.targetSell ?? 0)) return; // pas de changement
+    try {
+      await window.API.patchJSON(`/api/projects/${p.id}`, { targetSell: next });
+      await refresh();
+    } catch (e) {
+      window.AppUI?.notice(`Erreur : ${e.message}`);
+    }
+  }
+
+  // Cycle d'état : repair → ready → listed → sold
+  const NEXT_STATE = { repair: "ready", ready: "listed", listed: "sold" };
+  const nextStateLabel = (() => {
+    switch (p.state) {
+      case "repair": return "Marquer prêt à vendre";
+      case "ready":  return "Mettre en vente";
+      case "listed": return "Marquer vendu";
+      default:       return null;
+    }
+  })();
+  async function advanceState() {
+    const next = NEXT_STATE[p.state];
+    if (!next) return;
+    let extras = {};
+    if (next === "sold") {
+      const raw = window.prompt("Prix de vente final (€) ?", String(p.targetSell ?? ""));
+      if (raw == null) return;
+      const sold = Number(raw);
+      if (!Number.isFinite(sold) || sold <= 0) {
+        window.AppUI?.notice("Prix invalide.");
+        return;
+      }
+      extras = { soldPrice: sold };
+    }
+    setBusy(true);
+    try {
+      await window.API.patchJSON(`/api/projects/${p.id}`, { state: next, ...extras });
+      await refresh();
+      window.AppUI?.notice(
+        next === "sold"   ? "Affaire clôturée 🎉" :
+        next === "listed" ? "Annonce publiée." :
+                            "Statut mis à jour."
+      );
+      if (next === "sold") setRoute({ page: "history" });
+    } catch (e) {
+      window.AppUI?.notice(`Erreur : ${e.message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const steps = [
-    { lbl: "Annonce repérée",   sub: "9 avr 2026",          state: "done" },
-    { lbl: "Vote équipe (3/3)", sub: "10 avr 2026",         state: "done" },
+    { lbl: "Annonce repérée",   sub: "—",                                                                          state: "done" },
+    { lbl: "Vote équipe (3/3)", sub: "—",                                                                          state: "done" },
     { lbl: "Achat négocié",     sub: `${p.boughtAt} · ${window.fmt.eur(p.boughtPrice)} (- ${window.fmt.eur(p.askPrice - p.boughtPrice)})`, state: "done" },
     { lbl: "Réparations",       sub: `${p.expenses.filter(e=>e.done).length}/${p.expenses.length} faites · ${window.fmt.eur(t.spent)} engagé`, state: p.state === "repair" ? "cur" : "done" },
-    { lbl: "Prête à vendre",    sub: p.state === "ready" || p.state === "listed" ? "Atelier OK" : "—", state: p.state === "ready" ? "cur" : (p.state === "listed" ? "done" : "todo") },
-    { lbl: "Mise en vente",     sub: p.listingDate || "—", state: p.state === "listed" ? "cur" : "todo" },
-    { lbl: "Vendu",             sub: "—",                  state: "todo" },
+    { lbl: "Prête à vendre",    sub: p.state === "ready" || p.state === "listed" || p.state === "sold" ? "Atelier OK" : "—", state: p.state === "ready" ? "cur" : (p.state === "listed" || p.state === "sold" ? "done" : "todo") },
+    { lbl: "Mise en vente",     sub: p.listingDate || "—",                                                         state: p.state === "listed" ? "cur" : (p.state === "sold" ? "done" : "todo") },
+    { lbl: "Vendu",             sub: p.state === "sold" ? "Clôturé" : "—",                                          state: p.state === "sold" ? "done" : "todo" },
   ];
 
   return (
@@ -21,12 +131,19 @@ const ProjectDetailPage = ({ id, setRoute }) => {
       <Topbar crumbs={["Atelier", "Projets", p.title]}
         actions={
           <>
-            <button type="button" className="tb-btn" onClick={() => window.AppUI?.notice("L'ajout de dépense arrive bientôt.")}>
+            <button type="button" className="tb-btn" onClick={() => setAddOpen(true)} disabled={busy}>
               <Icon name="receipt" size={13} /> Ajouter dépense
             </button>
-            <button type="button" className="tb-btn tb-btn-primary" onClick={() => window.AppUI?.notice("La mise à jour du statut arrive bientôt.")}>
-              <Icon name="tag" size={13} /> {p.state === "listed" ? "Marquer vendu" : "Mettre en vente"}
-            </button>
+            {nextStateLabel && (
+              <button
+                type="button"
+                className="tb-btn tb-btn-primary"
+                onClick={advanceState}
+                disabled={busy}
+              >
+                <Icon name="tag" size={13} /> {nextStateLabel}
+              </button>
+            )}
           </>
         } />
       <div className="content">
@@ -64,8 +181,51 @@ const ProjectDetailPage = ({ id, setRoute }) => {
                     <div className="card-title">Réparations & dépenses</div>
                     <div className="card-sub">{p.expenses.filter(e=>e.done).length}/{p.expenses.length} faites</div>
                   </div>
-                  <button type="button" className="btn btn-sm" onClick={() => window.AppUI?.notice("L'ajout de dépense arrive bientôt.")}><Icon name="plus" size={12} /> Ajouter</button>
+                  <button type="button" className="btn btn-sm" onClick={() => setAddOpen(v => !v)} disabled={busy}>
+                    <Icon name="plus" size={12} /> Ajouter
+                  </button>
                 </div>
+
+                {addOpen && (
+                  <form onSubmit={addExpense} className="hstack" style={{ padding: "12px 18px", gap: 10, borderBottom: "1px solid var(--border-soft)", background: "var(--bg-2)" }}>
+                    <input
+                      className="input"
+                      style={{ flex: 2 }}
+                      placeholder="Libellé (ex. Pneus AR x2)"
+                      value={newLbl}
+                      onChange={(e) => setNewLbl(e.target.value)}
+                      autoFocus
+                      required
+                    />
+                    <div className="input-suffix" style={{ width: 130 }}>
+                      <input
+                        type="number"
+                        min={0}
+                        className="input mono"
+                        placeholder="0"
+                        value={newCost}
+                        onChange={(e) => setNewCost(e.target.value)}
+                        required
+                      />
+                      <span>€</span>
+                    </div>
+                    <label className="hstack" style={{ fontSize: 12, gap: 6 }}>
+                      <input
+                        type="checkbox"
+                        checked={newDone}
+                        onChange={(e) => setNewDone(e.target.checked)}
+                      />
+                      Déjà faite
+                    </label>
+                    <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
+                      Ajouter
+                    </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setAddOpen(false)}>
+                      Annuler
+                    </button>
+                  </form>
+                )}
+
                 <table className="table">
                   <thead>
                     <tr>
@@ -82,15 +242,22 @@ const ProjectDetailPage = ({ id, setRoute }) => {
                       return (
                         <tr key={e.id}>
                           <td>
-                            <div style={{
-                              width: 18, height: 18, borderRadius: 5,
-                              border: "1.5px solid " + (e.done ? "var(--accent)" : "var(--border-strong)"),
-                              background: e.done ? "var(--accent)" : "transparent",
-                              color: "var(--accent-fg)",
-                              display: "grid", placeItems: "center"
-                            }}>
+                            <button
+                              type="button"
+                              onClick={() => toggleExpense(e)}
+                              disabled={busy}
+                              title={e.done ? "Marquer non faite" : "Marquer faite"}
+                              style={{
+                                width: 18, height: 18, borderRadius: 5,
+                                border: "1.5px solid " + (e.done ? "var(--accent)" : "var(--border-strong)"),
+                                background: e.done ? "var(--accent)" : "transparent",
+                                color: "var(--accent-fg)",
+                                display: "grid", placeItems: "center",
+                                cursor: "pointer", padding: 0,
+                              }}
+                            >
                               {e.done && <Icon name="check" size={11} stroke={3} />}
-                            </div>
+                            </button>
                           </td>
                           <td><span style={{ color: e.done ? "var(--fg-2)" : "var(--fg)" }}>{e.label}</span></td>
                           <td>
@@ -123,7 +290,7 @@ const ProjectDetailPage = ({ id, setRoute }) => {
                 <div style={{ padding: "10px 18px 18px" }}>
                   {window.USERS.map(u => {
                     const a = p.investments[u.id] || 0;
-                    const ratio = a / totalInvest;
+                    const ratio = totalInvest ? a / totalInvest : 0;
                     return (
                       <div key={u.id} className="vote-row">
                         <div className="vote-name"><Avatar id={u.id} /><span>{u.name}</span></div>
@@ -138,7 +305,7 @@ const ProjectDetailPage = ({ id, setRoute }) => {
               <div className="card">
                 <div className="card-head">
                   <div className="card-title">Photos avant / après</div>
-                  <button type="button" className="btn btn-sm" onClick={() => window.AppUI?.notice("L'ajout de photo arrive bientôt.")}><Icon name="camera" size={12} /> Ajouter</button>
+                  <button type="button" className="btn btn-sm" onClick={() => window.AppUI?.notice("L'upload de photos arrive bientôt.")}><Icon name="camera" size={12} /> Ajouter</button>
                 </div>
                 <div style={{ padding: 18, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
                   {["avant aile", "avant intérieur", "après aile", "après détailing"].map((lbl, i) => (
@@ -190,7 +357,15 @@ const ProjectDetailPage = ({ id, setRoute }) => {
                   <div className="field">
                     <label className="field-lbl">Prix de revente visé</label>
                     <div className="input-suffix">
-                      <input className="input mono" defaultValue={p.targetSell} />
+                      <input
+                        type="number"
+                        min={0}
+                        className="input mono"
+                        value={target}
+                        onChange={(e) => setTarget(e.target.value)}
+                        onBlur={saveTarget}
+                        onKeyDown={(e) => { if (e.key === "Enter") e.currentTarget.blur(); }}
+                      />
                       <span>€</span>
                     </div>
                   </div>

@@ -1,14 +1,46 @@
-// Sales — mises en vente (annonces publiées + véhicules prêts)
+// Sales — mises en vente (annonces publiées + véhicules prêts).
+// Câblage : publier une annonce (ready → listed) et marquer vendu (listed → sold).
 
 const SalesPage = ({ setRoute }) => {
   const listed = window.PROJECTS.filter(p => p.state === "listed");
-  const ready = window.PROJECTS.filter(p => p.state === "ready");
+  const ready  = window.PROJECTS.filter(p => p.state === "ready");
+
+  const refresh = () => window.API.refresh(["projects", "activities", "nav", "monthly"]);
+
+  async function publish(p) {
+    if (!confirm(`Publier "${p.title}" — cible ${window.fmt.eur(p.targetSell)} ?`)) return;
+    try {
+      await window.API.patchJSON(`/api/projects/${p.id}`, { state: "listed" });
+      await refresh();
+      window.AppUI?.notice("Annonce publiée.");
+    } catch (e) { window.AppUI?.notice(`Erreur : ${e.message}`); }
+  }
+
+  async function markSold(p) {
+    const raw = window.prompt(
+      `Prix de vente final pour "${p.title}" (€) ?`,
+      String(p.targetSell ?? "")
+    );
+    if (raw == null) return;
+    const sold = Number(raw);
+    if (!Number.isFinite(sold) || sold <= 0) {
+      window.AppUI?.notice("Prix invalide.");
+      return;
+    }
+    try {
+      await window.API.patchJSON(`/api/projects/${p.id}`, { state: "sold", soldPrice: sold });
+      await refresh();
+      window.AppUI?.notice("Affaire clôturée 🎉");
+      setRoute({ page: "history" });
+    } catch (e) { window.AppUI?.notice(`Erreur : ${e.message}`); }
+  }
+
   return (
     <>
       <Topbar crumbs={["Atelier", "Mises en vente"]}
         actions={
           <button type="button" className="tb-btn tb-btn-primary" onClick={() => setRoute({ page: "projects" })}>
-            <Icon name="tag" size={13} /> Nouvelle mise en vente
+            <Icon name="tag" size={13} /> Voir tous les projets
           </button>
         } />
       <div className="content">
@@ -18,11 +50,24 @@ const SalesPage = ({ setRoute }) => {
 
           <div className="h2" style={{ marginTop: 28 }}>Actuellement en vente</div>
           <div className="vstack" style={{ marginTop: 12 }}>
-            {listed.map(p => <SaleRow key={p.id} p={p} onOpen={() => setRoute({ page: "projectDetail", id: p.id })} />)}
+            {listed.length === 0 && (
+              <div className="muted" style={{ fontSize: 13, padding: "8px 0" }}>Aucune annonce publiée pour l'instant.</div>
+            )}
+            {listed.map(p => (
+              <SaleRow
+                key={p.id}
+                p={p}
+                onOpen={() => setRoute({ page: "projectDetail", id: p.id })}
+                onMarkSold={() => markSold(p)}
+              />
+            ))}
           </div>
 
           <div className="h2" style={{ marginTop: 32 }}>Prêtes à passer en ligne</div>
           <div className="vstack" style={{ marginTop: 12 }}>
+            {ready.length === 0 && (
+              <div className="muted" style={{ fontSize: 13, padding: "8px 0" }}>Rien en attente côté atelier.</div>
+            )}
             {ready.map(p => (
               <div key={p.id} className="card">
                 <div style={{ display: "grid", gridTemplateColumns: "180px 1fr auto", alignItems: "center" }}>
@@ -38,7 +83,9 @@ const SalesPage = ({ setRoute }) => {
                     </div>
                   </div>
                   <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 8 }}>
-                    <button type="button" className="btn btn-primary" onClick={() => window.AppUI?.notice("La publication d'annonce arrive bientôt.")}><Icon name="upload" size={13} /> Publier l'annonce</button>
+                    <button type="button" className="btn btn-primary" onClick={() => publish(p)}>
+                      <Icon name="upload" size={13} /> Publier l'annonce
+                    </button>
                     <button className="btn" onClick={() => setRoute({ page: "projectDetail", id: p.id })}>Voir le projet</button>
                   </div>
                 </div>
@@ -65,7 +112,7 @@ const SalesPage = ({ setRoute }) => {
   );
 };
 
-const SaleRow = ({ p, onOpen }) => {
+const SaleRow = ({ p, onOpen, onMarkSold }) => {
   const t = window.projectTotals(p);
   return (
     <div className="card">
@@ -94,7 +141,7 @@ const SaleRow = ({ p, onOpen }) => {
           </div>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 8, borderLeft: "1px solid var(--border-soft)" }}>
-          <button type="button" className="btn btn-primary" onClick={() => window.AppUI?.notice("La clôture de vente arrive bientôt.")}>Marquer vendu</button>
+          <button type="button" className="btn btn-primary" onClick={onMarkSold}>Marquer vendu</button>
           <button className="btn" onClick={onOpen}>Voir détail</button>
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.AppUI?.notice("La modification d'annonce arrive bientôt.")}>Modifier annonce</button>
         </div>

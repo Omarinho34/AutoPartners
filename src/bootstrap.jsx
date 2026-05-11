@@ -22,13 +22,23 @@ function App() {
   };
   const setRoute = window.AppRouter.navigate;
 
+  // `tick` change à chaque `window.API.refresh()` → on remonte la page
+  // via `key={tick}`. C'est plus simple que de propager du state à
+  // travers tous les composants existants.
+  const [tick, setTick] = React.useState(0);
+  React.useEffect(() => {
+    const onRefresh = () => setTick((t) => t + 1);
+    window.addEventListener("app:refresh", onRefresh);
+    return () => window.removeEventListener("app:refresh", onRefresh);
+  }, []);
+
   const PageComponent = window.PAGES[route.page] || window.PAGES.dashboard;
 
   return (
     <div className="app">
-      <Sidebar route={route} setRoute={setRoute} />
+      <Sidebar route={route} setRoute={setRoute} key={`sb-${tick}`} />
       <main className="main" data-screen-label={route.page}>
-        <PageComponent setRoute={setRoute} id={route.id} />
+        <PageComponent setRoute={setRoute} id={route.id} key={`pg-${tick}`} />
       </main>
       <ToastHost />
     </div>

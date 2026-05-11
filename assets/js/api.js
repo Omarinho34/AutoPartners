@@ -42,6 +42,41 @@
     }
   }
 
+  // ─── Mutations (POST / PATCH / DELETE) ──────────────────────────────
+  async function mutate(method, url, body) {
+    const r = await fetch(url, {
+      method,
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+    if (r.status === 401) { redirectToLogin(); throw new Error("Authentification requise"); }
+    if (!r.ok) {
+      const payload = await r.json().catch(() => ({}));
+      throw new Error(payload.error || `HTTP ${r.status}`);
+    }
+    if (r.status === 204) return null;
+    return r.json();
+  }
+  const postJSON   = (url, body) => mutate("POST",   url, body);
+  const patchJSON  = (url, body) => mutate("PATCH",  url, body);
+  const deleteJSON = (url)       => mutate("DELETE", url);
+
+  // ─── Refresh — invalide le cache et re-fetch les deps de la page ─────
+  // L'UI écoute `app:refresh` (cf. bootstrap.jsx) pour re-render.
+  async function refresh(deps) {
+    const page = window.AppRouter.currentPage();
+    const id   = window.AppRouter.currentId();
+    const toInvalidate = deps || PAGE_DEPS[page] || [];
+    for (const d of toInvalidate) {
+      const perId = d === "proposition" || d === "project" || d === "comments";
+      const key = perId ? `${d}:${id}` : d;
+      delete cache[key];
+    }
+    await preload(page, id);
+    window.dispatchEvent(new CustomEvent("app:refresh"));
+  }
+
   // ─── Loaders : chacun remplit le bon window.X comme effet de bord ────
 
   const loaders = {
@@ -70,6 +105,10 @@
       if (idx >= 0) arr[idx] = p;
       else arr.push(p);
       window.PROPOSITIONS = arr;
+    },
+    async comments(id) {
+      if (!id) return;
+      window.COMMENTS = await getJSON(`/api/propositions/${encodeURIComponent(id)}/comments`);
     },
     async projects() {
       window.PROJECTS = await getJSON("/api/projects");
@@ -100,7 +139,7 @@
   const PAGE_DEPS = {
     dashboard:         ["users", "me", "nav", "projects", "history", "monthly", "activities"],
     propositions:      ["users", "me", "nav", "propositions"],
-    propositionDetail: ["users", "me", "nav", "propositions", "proposition"],
+    propositionDetail: ["users", "me", "nav", "propositions", "proposition", "comments"],
     projects:          ["users", "me", "nav", "projects"],
     projectDetail:     ["users", "me", "nav", "projects", "project"],
     sales:             ["users", "me", "nav", "projects"],
@@ -118,7 +157,8 @@
       if (!fn) return null;
       // Réutilise la promesse si déjà en cours / résolue : seul "proposition"
       // / "project" prend un id donc ils ne sont pas cachés.
-      const key = d === "proposition" || d === "project" ? `${d}:${id}` : d;
+      const perId = d === "proposition" || d === "project" || d === "comments";
+      const key = perId ? `${d}:${id}` : d;
       if (!cache[key]) cache[key] = fn(id);
       return cache[key];
     }));
@@ -158,5 +198,8 @@
     return { totalInvest, margin, mPct };
   };
 
-  window.API = { preload, loaders, logout };
+  window.API = {
+    preload, loaders, logout, refresh,
+    postJSON, patchJSON, deleteJSON,
+  };
 })();
