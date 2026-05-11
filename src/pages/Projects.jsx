@@ -6,7 +6,11 @@ const ProjectsPage = ({ setRoute }) => {
   return (
     <>
       <Topbar crumbs={["Atelier", "Projets"]}
-        actions={<button className="tb-btn tb-btn-primary"><Icon name="plus" size={14} /> Nouvelle acquisition</button>} />
+        actions={
+          <button type="button" className="tb-btn tb-btn-primary" onClick={() => setRoute({ page: "propositions" })}>
+            <Icon name="plus" size={14} /> Nouvelle acquisition
+          </button>
+        } />
       <div className="content">
         <div className="content-wide">
           <div className="hstack">
@@ -17,8 +21,8 @@ const ProjectsPage = ({ setRoute }) => {
               </div>
             </div>
             <div className="grow" />
-            <button className="btn"><Icon name="sort" size={14} /> Trier</button>
-            <button className="btn"><Icon name="filter" size={14} /> Filtres</button>
+            <button type="button" className="btn" onClick={() => window.AppUI?.notice("Le tri des projets arrive bientôt.")}><Icon name="sort" size={14} /> Trier</button>
+            <button type="button" className="btn" onClick={() => window.AppUI?.notice("Les filtres projets arrivent bientôt.")}><Icon name="filter" size={14} /> Filtres</button>
           </div>
 
           <div className="grid grid-4" style={{ marginTop: 22 }}>

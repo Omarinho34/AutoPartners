@@ -8,7 +8,11 @@ const PropositionsPage = ({ setRoute }) => {
   return (
     <>
       <Topbar crumbs={["Atelier", "Propositions"]}
-        actions={<button className="tb-btn tb-btn-primary"><Icon name="plus" size={14} /> Nouvelle annonce</button>} />
+        actions={
+          <button type="button" className="tb-btn tb-btn-primary" onClick={() => window.AppUI?.notice("Le formulaire de nouvelle annonce arrive bientôt.")}>
+            <Icon name="plus" size={14} /> Nouvelle annonce
+          </button>
+        } />
       <div className="content">
         <div className="content-wide">
           <div className="hstack">
@@ -19,8 +23,8 @@ const PropositionsPage = ({ setRoute }) => {
               </div>
             </div>
             <div className="grow" />
-            <button className="btn"><Icon name="link" size={14} /> Coller URL Leboncoin</button>
-            <button className="btn"><Icon name="filter" size={14} /> Filtres</button>
+            <button type="button" className="btn" onClick={() => window.AppUI?.notice("L'import Leboncoin arrive bientôt.")}><Icon name="link" size={14} /> Coller URL Leboncoin</button>
+            <button type="button" className="btn" onClick={() => window.AppUI?.notice("Les filtres propositions arrivent bientôt.")}><Icon name="filter" size={14} /> Filtres</button>
           </div>
 
           <div className="tabs" style={{ marginTop: 22 }}>

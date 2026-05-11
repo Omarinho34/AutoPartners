@@ -11,26 +11,38 @@ import { prisma } from "./prisma.js";
 
 export const api = Router();
 
-// Identité du "moi" courant — pas d'auth pour l'instant.
-const ME_ID = "omar";
-
 // Express 4 ne propage pas les promesses rejetées des handlers async.
 // Ce wrapper attrape les rejets et les renvoie à la chaîne d'error
 // middleware, donc on n'a pas à try/catcher chaque route.
 const wrap = (fn: RequestHandler): RequestHandler =>
   (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 
+// L'utilisateur connecté vient maintenant de la session. requireAuth est
+// déjà appliqué côté index.ts donc userId est garanti non-null ici.
+function me(req: any): string {
+  return req.session.userId as string;
+}
+
 // ─── USERS ──────────────────────────────────────────────────────────────
 
 api.get("/users", wrap(async (_req, res) => {
   const users = await prisma.user.findMany({ orderBy: { joinedAt: "asc" } });
-  res.json(users.map((u) => ({ id: u.id, name: u.name, role: u.role })));
+  res.json(users.map((u) => ({ id: u.id, name: u.name, role: u.role, email: u.email })));
 }));
 
-api.get("/me", wrap(async (_req, res) => {
-  const me = await prisma.user.findUnique({ where: { id: ME_ID } });
-  if (!me) return res.status(404).json({ error: "user not found" });
-  res.json({ id: me.id, name: me.name, role: me.role });
+api.get("/me", wrap(async (req, res) => {
+  const user = await prisma.user.findUnique({ where: { id: me(req) } });
+  if (!user) return res.status(404).json({ error: "user not found" });
+  res.json({ id: user.id, name: user.name, role: user.role, email: user.email });
+}));
+
+api.get("/nav", wrap(async (_req, res) => {
+  const [propositions, projects, sales] = await Promise.all([
+    prisma.proposition.count({ where: { status: "vote" } }),
+    prisma.project.count({ where: { state: { not: "sold" } } }),
+    prisma.project.count({ where: { state: "listed" } }),
+  ]);
+  res.json({ propositions, projects, sales });
 }));
 
 // ─── PROPOSITIONS ───────────────────────────────────────────────────────

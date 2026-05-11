@@ -36,6 +36,7 @@ const Icon = ({ name, size = 16, stroke = 1.5 }) => {
     trend_up:   <><path d="M3 17 9 11l4 4 8-8"/><path d="M14 4h7v7"/></>,
     pie:        <><path d="M12 3v9h9a9 9 0 1 1-9-9z"/></>,
     chat:       <><path d="M21 12a8 8 0 0 1-12 7l-5 1 1.5-4.5A8 8 0 1 1 21 12z"/></>,
+    logout:     <><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="m16 17 5-5-5-5"/><path d="M21 12H9"/></>,
   };
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none"

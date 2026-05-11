@@ -23,6 +23,7 @@ model User {
   id        String   @id
   name      String
   email     String   @unique
+  password  String
   role      String   @default("associé")
   avatarUrl String?  @map("avatar_url")
   joinedAt  DateTime @default(now()) @db.Date @map("joined_at")

@@ -9,10 +9,37 @@
 (function () {
   const cache = {};
 
+  // Garde un seul redirect en cas de 401 même si plusieurs fetch sont
+  // lancés en parallèle et reviennent tous non-autorisés.
+  let redirectingToLogin = false;
+  function redirectToLogin() {
+    if (redirectingToLogin) return;
+    redirectingToLogin = true;
+    const next = encodeURIComponent(window.location.pathname + window.location.search);
+    window.location.replace(`/login?next=${next}`);
+  }
+
   async function getJSON(url) {
-    const r = await fetch(url, { headers: { Accept: "application/json" } });
+    const r = await fetch(url, {
+      credentials: "same-origin",
+      headers: { Accept: "application/json" },
+    });
+    if (r.status === 401) {
+      redirectToLogin();
+      // On rejette pour stopper la chaîne — la redirect prend le relais.
+      throw new Error("Authentification requise");
+    }
     if (!r.ok) throw new Error(`API ${url} → ${r.status}`);
     return r.json();
+  }
+
+  async function logout() {
+    try {
+      await fetch("/api/logout", { method: "POST", credentials: "same-origin" });
+    } finally {
+      // Quel que soit le résultat, on retourne au login.
+      window.location.replace("/login");
+    }
   }
 
   // ─── Loaders : chacun remplit le bon window.X comme effet de bord ────
@@ -25,6 +52,10 @@
     async me() {
       const me = await getJSON("/api/me");
       window.ME = me.id;
+      window.CURRENT_USER = me;
+    },
+    async nav() {
+      window.NAV_COUNTS = await getJSON("/api/nav");
     },
     async propositions() {
       window.PROPOSITIONS = await getJSON("/api/propositions");
@@ -67,14 +98,14 @@
   // Liste tirée directement de ce que chaque page lit dans window.X.
 
   const PAGE_DEPS = {
-    dashboard:         ["users", "me", "projects", "history", "monthly", "activities"],
-    propositions:      ["users", "me", "propositions"],
-    propositionDetail: ["users", "me", "propositions", "proposition"],
-    projects:          ["users", "me", "projects"],
-    projectDetail:     ["users", "me", "projects", "project"],
-    sales:             ["users", "me", "projects"],
-    history:           ["users", "me", "history"],
-    profile:           ["users", "me", "history", "projects"],
+    dashboard:         ["users", "me", "nav", "projects", "history", "monthly", "activities"],
+    propositions:      ["users", "me", "nav", "propositions"],
+    propositionDetail: ["users", "me", "nav", "propositions", "proposition"],
+    projects:          ["users", "me", "nav", "projects"],
+    projectDetail:     ["users", "me", "nav", "projects", "project"],
+    sales:             ["users", "me", "nav", "projects"],
+    history:           ["users", "me", "nav", "history"],
+    profile:           ["users", "me", "nav", "history", "projects"],
   };
 
   // Charge en parallèle tout ce dont la page courante a besoin.
@@ -127,5 +158,5 @@
     return { totalInvest, margin, mPct };
   };
 
-  window.API = { preload, loaders };
+  window.API = { preload, loaders, logout };
 })();

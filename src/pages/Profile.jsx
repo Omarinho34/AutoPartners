@@ -19,7 +19,11 @@ const ProfilePage = () => {
   return (
     <>
       <Topbar crumbs={["Personnel", "Mon profil"]}
-        actions={<button className="tb-btn"><Icon name="settings" size={14} /> Paramètres</button>} />
+        actions={
+          <button type="button" className="tb-btn" onClick={() => window.AppUI?.notice("Les paramètres de profil arrivent bientôt.")}>
+            <Icon name="settings" size={14} /> Paramètres
+          </button>
+        } />
       <div className="content">
         <div className="content-wide">
           <div className="card card-pad" style={{ display: "flex", gap: 24, alignItems: "center" }}>

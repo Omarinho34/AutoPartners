@@ -22,9 +22,9 @@ const Badge = ({ children, tone = "" }) => (
 // ============================================================
 const NAV = [
   { id: "dashboard",   label: "Dashboard",     icon: "dashboard" },
-  { id: "propositions",label: "Propositions",  icon: "bullhorn",  count: 3 },
-  { id: "projects",    label: "Projets",       icon: "car",       count: 3 },
-  { id: "sales",       label: "Mises en vente",icon: "tag",       count: 1 },
+  { id: "propositions",label: "Propositions",  icon: "bullhorn",  countKey: "propositions" },
+  { id: "projects",    label: "Projets",       icon: "car",       countKey: "projects" },
+  { id: "sales",       label: "Mises en vente",icon: "tag",       countKey: "sales" },
   { id: "history",     label: "Historique",    icon: "archive" },
 ];
 
@@ -33,6 +33,8 @@ const NAV_USER = [
 ];
 
 const Sidebar = ({ route, setRoute }) => {
+  const counts = window.NAV_COUNTS || {};
+  const me = window.CURRENT_USER || window.USER_BY_ID(window.ME) || { name: "Utilisateur", role: "associé" };
   // Detail pages should highlight their parent section in the sidebar.
   const activeId = (() => {
     if (route.page === "propositionDetail") return "propositions";
@@ -56,7 +58,7 @@ const Sidebar = ({ route, setRoute }) => {
             onClick={() => setRoute({ page: n.id })}>
             <Icon name={n.icon} />
             <span>{n.label}</span>
-            {n.count != null && <span className="s-count">{n.count}</span>}
+            {n.countKey && counts[n.countKey] != null && <span className="s-count">{counts[n.countKey]}</span>}
           </button>
         ))}
         <div className="s-label">Personnel</div>
@@ -69,13 +71,40 @@ const Sidebar = ({ route, setRoute }) => {
           </button>
         ))}
       </nav>
-      <div className="s-foot">
-        <Avatar id={window.ME} size={28} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div className="s-foot-name">Omar</div>
-          <div className="s-foot-sub">omar@garage.co</div>
-        </div>
-        <Icon name="settings" />
+      <div className="s-foot" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+        <button
+          type="button"
+          onClick={() => setRoute({ page: "profile" })}
+          title="Ouvrir mon profil"
+          style={{
+            flex: 1, minWidth: 0,
+            display: "flex", alignItems: "center", gap: 10,
+            background: "none", border: 0, padding: 0,
+            color: "inherit", textAlign: "left", cursor: "pointer",
+          }}
+        >
+          <Avatar id={me.id || window.ME} size={28} />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <div className="s-foot-name">{me.name}</div>
+            <div className="s-foot-sub">{me.email || me.role}</div>
+          </div>
+        </button>
+        <button
+          type="button"
+          onClick={() => window.API?.logout()}
+          title="Se déconnecter"
+          className="btn-icon"
+          style={{
+            width: 28, height: 28, padding: 0,
+            display: "grid", placeItems: "center",
+            background: "transparent", border: 0, borderRadius: 6,
+            color: "var(--fg-3)", cursor: "pointer",
+          }}
+          onMouseEnter={(e) => { e.currentTarget.style.background = "var(--surface-2)"; e.currentTarget.style.color = "var(--fg)"; }}
+          onMouseLeave={(e) => { e.currentTarget.style.background = "transparent"; e.currentTarget.style.color = "var(--fg-3)"; }}
+        >
+          <Icon name="logout" size={15} />
+        </button>
       </div>
     </aside>
   );
@@ -95,12 +124,14 @@ const Topbar = ({ crumbs, actions }) => (
       ))}
     </div>
     <div className="tb-spacer" />
-    <div className="tb-search">
+    <button type="button" className="tb-search" onClick={() => window.AppUI?.notice("La recherche globale arrive bientôt.")}>
       <Icon name="search" size={14} />
       <span>Rechercher…</span>
       <kbd>⌘ K</kbd>
-    </div>
-    <button className="tb-btn btn-icon" title="Notifications"><Icon name="bell" size={15} /></button>
+    </button>
+    <button type="button" className="tb-btn btn-icon" title="Notifications" onClick={() => window.AppUI?.notice("Aucune notification pour le moment.")}>
+      <Icon name="bell" size={15} />
+    </button>
     {actions}
   </header>
 );

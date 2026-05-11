@@ -8,8 +8,8 @@ const PropositionDetailPage = ({ id, setRoute }) => {
       <Topbar crumbs={["Atelier", "Propositions", p.title]}
         actions={
           <>
-            <button className="tb-btn"><Icon name="x" size={13} /> Rejeter</button>
-            <button className="tb-btn tb-btn-primary"><Icon name="check" size={13} /> Valider l'achat</button>
+            <button type="button" className="tb-btn" onClick={() => window.AppUI?.notice("Le rejet d'annonce arrive bientôt.")}><Icon name="x" size={13} /> Rejeter</button>
+            <button type="button" className="tb-btn tb-btn-primary" onClick={() => window.AppUI?.notice("La validation d'achat arrive bientôt.")}><Icon name="check" size={13} /> Valider l'achat</button>
           </>
         } />
       <div className="content">
@@ -73,7 +73,7 @@ const PropositionDetailPage = ({ id, setRoute }) => {
                 <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border-soft)", display: "flex", gap: 10 }}>
                   <Avatar id={window.ME} size={28} />
                   <div className="input" style={{ flex: 1, color: "var(--fg-3)" }}>Écrire un message…</div>
-                  <button className="btn btn-primary btn-sm">Envoyer</button>
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => window.AppUI?.notice("L'envoi de message arrive bientôt.")}>Envoyer</button>
                 </div>
               </div>
             </div>
@@ -132,8 +132,8 @@ const PropositionDetailPage = ({ id, setRoute }) => {
                 </div>
                 <div className="card-pad vstack">
                   <div className="hstack" style={{ gap: 8 }}>
-                    <button className="btn" style={{ flex: 1 }}><Icon name="check" size={13} stroke={2} /> Je suis partant</button>
-                    <button className="btn" style={{ flex: 1 }}><Icon name="x" size={13} stroke={2} /> Pas pour moi</button>
+                    <button type="button" className="btn" style={{ flex: 1 }} onClick={() => window.AppUI?.notice("Le vote arrive bientôt.")}><Icon name="check" size={13} stroke={2} /> Je suis partant</button>
+                    <button type="button" className="btn" style={{ flex: 1 }} onClick={() => window.AppUI?.notice("Le vote arrive bientôt.")}><Icon name="x" size={13} stroke={2} /> Pas pour moi</button>
                   </div>
                   <div className="field">
                     <label className="field-lbl">Mon budget pour cette annonce</label>

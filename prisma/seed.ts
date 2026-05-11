@@ -5,12 +5,17 @@
 // donc on peut relancer autant qu'on veut sans dupliquer.
 
 import { PrismaClient } from "@prisma/client";
+import bcrypt from "bcryptjs";
 
 const prisma = new PrismaClient();
 
 // Petits helpers pour rendre les dates relatives lisibles
 const ago = (h: number) => new Date(Date.now() - h * 3600 * 1000);
 const daysAgo = (d: number) => ago(d * 24);
+
+// Tous les comptes de démo partagent ce mot de passe. À CHANGER en prod
+// via /api/me/password (à implémenter) — pour le dev c'est suffisant.
+const DEMO_PASSWORD = "password123";
 
 async function main() {
   // ── 1. Nettoyage (ordre inverse des FK) ───────────────────────────────
@@ -26,11 +31,14 @@ async function main() {
   await prisma.user.deleteMany();
 
   // ── 2. Users ──────────────────────────────────────────────────────────
+  // Mot de passe hashé une fois pour les 3 comptes — bcrypt étant lent,
+  // on évite de le rappeler dans la boucle.
+  const passwordHash = await bcrypt.hash(DEMO_PASSWORD, 10);
   await prisma.user.createMany({
     data: [
-      { id: "omar",    name: "Omar",    email: "omar@garage.co",    role: "Associé", joinedAt: new Date("2026-01-15") },
-      { id: "ilyece",  name: "Ilyece",  email: "ilyece@garage.co",  role: "Associé", joinedAt: new Date("2026-01-15") },
-      { id: "youssef", name: "Youssef", email: "youssef@garage.co", role: "Associé", joinedAt: new Date("2026-01-15") },
+      { id: "omar",    name: "Omar",    email: "omar@garage.co",    password: passwordHash, role: "Associé", joinedAt: new Date("2026-01-15") },
+      { id: "ilyece",  name: "Ilyece",  email: "ilyece@garage.co",  password: passwordHash, role: "Associé", joinedAt: new Date("2026-01-15") },
+      { id: "youssef", name: "Youssef", email: "youssef@garage.co", password: passwordHash, role: "Associé", joinedAt: new Date("2026-01-15") },
     ],
   });
 
@@ -170,7 +178,7 @@ async function main() {
   });
 
   console.log("✅ Seed terminé.");
-  console.log(`   - ${await prisma.user.count()} users`);
+  console.log(`   - ${await prisma.user.count()} users (mot de passe : ${DEMO_PASSWORD})`);
   console.log(`   - ${await prisma.proposition.count()} propositions`);
   console.log(`   - ${await prisma.project.count()} projects`);
   console.log(`   - ${await prisma.activity.count()} activities`);

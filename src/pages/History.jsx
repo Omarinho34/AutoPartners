@@ -6,7 +6,11 @@ const HistoryPage = () => {
   return (
     <>
       <Topbar crumbs={["Atelier", "Historique"]}
-        actions={<button className="tb-btn"><Icon name="download" size={13} /> Exporter</button>} />
+        actions={
+          <button type="button" className="tb-btn" onClick={() => exportHistoryCsv()}>
+            <Icon name="download" size={13} /> Exporter
+          </button>
+        } />
       <div className="content">
         <div className="content-wide">
           <div className="hstack">
@@ -16,9 +20,9 @@ const HistoryPage = () => {
             </div>
             <div className="grow" />
             <div className="hstack" style={{ gap: 4 }}>
-              <button className="btn btn-sm">2026</button>
-              <button className="btn btn-sm btn-ghost">2025</button>
-              <button className="btn btn-sm btn-ghost">Tout</button>
+              <button type="button" className="btn btn-sm" onClick={() => window.AppUI?.notice("L'année 2026 est déjà sélectionnée.")}>2026</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => window.AppUI?.notice("Aucune affaire 2025 chargée pour le moment.")}>2025</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => window.AppUI?.notice("Toutes les affaires chargées sont déjà affichées.")}>Tout</button>
             </div>
           </div>
 
@@ -36,8 +40,8 @@ const HistoryPage = () => {
                 <div className="card-sub">cliquer pour voir le détail</div>
               </div>
               <div className="hstack" style={{ gap: 8 }}>
-                <button className="btn btn-sm"><Icon name="sort" size={12} /> Date</button>
-                <button className="btn btn-sm btn-ghost"><Icon name="filter" size={12} /> Filtres</button>
+                <button type="button" className="btn btn-sm" onClick={() => window.AppUI?.notice("Le tri par date est déjà appliqué.")}><Icon name="sort" size={12} /> Date</button>
+                <button type="button" className="btn btn-sm btn-ghost" onClick={() => window.AppUI?.notice("Les filtres historique arrivent bientôt.")}><Icon name="filter" size={12} /> Filtres</button>
               </div>
             </div>
             <table className="table">
@@ -94,6 +98,28 @@ const HistoryPage = () => {
     </>
   );
 };
+
+function exportHistoryCsv() {
+  const rows = [
+    ["Vehicule", "Annee", "Achat", "Frais", "Vente", "Benefice", "Achete le", "Vendu le", "Jours"],
+    ...window.HISTORY.map((h) => {
+      const margin = h.soldPrice - h.boughtPrice - h.expenses;
+      return [h.title, h.year, h.boughtPrice, h.expenses, h.soldPrice, margin, h.boughtAt, h.soldAt, h.daysHeld];
+    }),
+  ];
+  const csv = rows.map(row => row.map(csvCell).join(";")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "historique-garage-co.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function csvCell(value) {
+  return `"${String(value ?? "").replace(/"/g, '""')}"`;
+}
 
 window.PAGES = window.PAGES || {};
 window.PAGES.history = HistoryPage;

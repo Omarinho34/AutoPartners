@@ -6,9 +6,12 @@
 // Lancement : `npm run dev` (avec watch via tsx).
 
 import express from "express";
+import session from "express-session";
+import cookieParser from "cookie-parser";
 import path    from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./routes.js";
+import { auth, requireAuth } from "./auth.js";
 
 // Sérialisation BigInt → number pour JSON.stringify natif. Sans ça,
 // Express plante dès qu'un id (BIGSERIAL → BigInt côté Prisma) est renvoyé.
@@ -18,12 +21,53 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT      = path.resolve(__dirname, "..");
 const PORT      = Number(process.env.PORT ?? 3000);
 
+const SESSION_SECRET = process.env.SESSION_SECRET;
+if (!SESSION_SECRET) {
+  console.error("✗ SESSION_SECRET manquant dans .env — copier .env.example");
+  process.exit(1);
+}
+
 const app = express();
 
 app.use(express.json());
+app.use(cookieParser());
+app.use(session({
+  name:   "garage.sid",
+  secret: SESSION_SECRET,
+  resave: false,
+  saveUninitialized: false,
+  rolling: true,                // prolonge la session à chaque requête
+  cookie: {
+    httpOnly: true,
+    sameSite: "lax",
+    secure:   process.env.NODE_ENV === "production",
+    maxAge:   7 * 24 * 3600 * 1000, // 7 jours
+  },
+}));
 
-// API d'abord, pour que /api/... ne tombe pas dans le serveur de statiques.
-app.use("/api", api);
+// Routes d'auth non protégées (login / logout).
+app.use("/api", auth);
+
+// Toutes les autres routes /api/* nécessitent une session valide.
+app.use("/api", requireAuth, api);
+
+const sendPage = (file: string): express.RequestHandler =>
+  (_req, res) => res.sendFile(path.join(ROOT, file));
+
+// La page de login est servie sans auth.
+app.get(["/login", "/login.html"], sendPage("login.html"));
+
+// Les autres pages sont publiques côté HTTP — c'est l'API qui gate l'accès
+// aux données. Si la session est invalide, api.js redirige vers /login
+// quand un fetch /api renvoie 401.
+app.get(["/", "/index", "/index.html", "/dashboard", "/dashboard.html"], sendPage("dashboard.html"));
+app.get(["/propositions", "/propositions.html"], sendPage("propositions.html"));
+app.get(["/propositions/:id", "/proposition", "/proposition.html"], sendPage("proposition.html"));
+app.get(["/projects", "/projects.html"], sendPage("projects.html"));
+app.get(["/projects/:id", "/project", "/project.html"], sendPage("project.html"));
+app.get(["/sales", "/sales.html"], sendPage("sales.html"));
+app.get(["/history", "/history.html"], sendPage("history.html"));
+app.get(["/profile", "/profile.html"], sendPage("profile.html"));
 
 // Statiques du projet (HTML, CSS, JSX, JS, dossier assets, dossier src).
 app.use(express.static(ROOT, { extensions: ["html"] }));

@@ -172,10 +172,17 @@ button { font-family: inherit; }
 }
 .s-item.active .s-count { background: var(--surface-hi); color: var(--fg); }
 .s-foot {
+  border: 0;
   border-top: 1px solid var(--border-soft);
   padding: 12px;
   display: flex; align-items: center; gap: 10px;
+  width: 100%;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
 }
+.s-foot:hover { background: var(--surface); }
 .s-avatar {
   width: 28px; height: 28px; border-radius: 50%;
   background: var(--surface-hi);
@@ -206,7 +213,10 @@ button { font-family: inherit; }
   width: 260px;
   color: var(--fg-3);
   font-size: 12.5px;
+  cursor: pointer;
+  text-align: left;
 }
+.tb-search:hover { background: var(--surface-2); color: var(--fg-2); }
 .tb-search kbd {
   margin-left: auto;
   font-family: var(--font-mono);

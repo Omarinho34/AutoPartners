@@ -21,8 +21,12 @@ const ProjectDetailPage = ({ id, setRoute }) => {
       <Topbar crumbs={["Atelier", "Projets", p.title]}
         actions={
           <>
-            <button className="tb-btn"><Icon name="receipt" size={13} /> Ajouter dépense</button>
-            <button className="tb-btn tb-btn-primary"><Icon name="tag" size={13} /> {p.state === "listed" ? "Marquer vendu" : "Mettre en vente"}</button>
+            <button type="button" className="tb-btn" onClick={() => window.AppUI?.notice("L'ajout de dépense arrive bientôt.")}>
+              <Icon name="receipt" size={13} /> Ajouter dépense
+            </button>
+            <button type="button" className="tb-btn tb-btn-primary" onClick={() => window.AppUI?.notice("La mise à jour du statut arrive bientôt.")}>
+              <Icon name="tag" size={13} /> {p.state === "listed" ? "Marquer vendu" : "Mettre en vente"}
+            </button>
           </>
         } />
       <div className="content">
@@ -60,7 +64,7 @@ const ProjectDetailPage = ({ id, setRoute }) => {
                     <div className="card-title">Réparations & dépenses</div>
                     <div className="card-sub">{p.expenses.filter(e=>e.done).length}/{p.expenses.length} faites</div>
                   </div>
-                  <button className="btn btn-sm"><Icon name="plus" size={12} /> Ajouter</button>
+                  <button type="button" className="btn btn-sm" onClick={() => window.AppUI?.notice("L'ajout de dépense arrive bientôt.")}><Icon name="plus" size={12} /> Ajouter</button>
                 </div>
                 <table className="table">
                   <thead>
@@ -73,25 +77,35 @@ const ProjectDetailPage = ({ id, setRoute }) => {
                     </tr>
                   </thead>
                   <tbody>
-                    {p.expenses.map(e => (
-                      <tr key={e.id}>
-                        <td>
-                          <div style={{
-                            width: 18, height: 18, borderRadius: 5,
-                            border: "1.5px solid " + (e.done ? "var(--accent)" : "var(--border-strong)"),
-                            background: e.done ? "var(--accent)" : "transparent",
-                            color: "var(--accent-fg)",
-                            display: "grid", placeItems: "center"
-                          }}>
-                            {e.done && <Icon name="check" size={11} stroke={3} />}
-                          </div>
-                        </td>
-                        <td><span style={{ color: e.done ? "var(--fg-2)" : "var(--fg)" }}>{e.label}</span></td>
-                        <td><div className="hstack" style={{ gap: 6 }}><Avatar id={e.by} size={20} /><span style={{ fontSize: 12 }}>{window.USER_BY_ID(e.by).name}</span></div></td>
-                        <td><span className="mono muted" style={{ fontSize: 11.5 }}>{e.date}</span></td>
-                        <td className="right num">{e.done ? window.fmt.eur(e.cost) : <span className="muted">~ {window.fmt.eur(e.cost)}</span>}</td>
-                      </tr>
-                    ))}
+                    {p.expenses.map(e => {
+                      const assignee = e.by ? window.USER_BY_ID(e.by) : null;
+                      return (
+                        <tr key={e.id}>
+                          <td>
+                            <div style={{
+                              width: 18, height: 18, borderRadius: 5,
+                              border: "1.5px solid " + (e.done ? "var(--accent)" : "var(--border-strong)"),
+                              background: e.done ? "var(--accent)" : "transparent",
+                              color: "var(--accent-fg)",
+                              display: "grid", placeItems: "center"
+                            }}>
+                              {e.done && <Icon name="check" size={11} stroke={3} />}
+                            </div>
+                          </td>
+                          <td><span style={{ color: e.done ? "var(--fg-2)" : "var(--fg)" }}>{e.label}</span></td>
+                          <td>
+                            <div className="hstack" style={{ gap: 6 }}>
+                              {assignee && <Avatar id={e.by} size={20} />}
+                              <span className={assignee ? "" : "muted"} style={{ fontSize: 12 }}>
+                                {assignee?.name || "À planifier"}
+                              </span>
+                            </div>
+                          </td>
+                          <td><span className="mono muted" style={{ fontSize: 11.5 }}>{e.date}</span></td>
+                          <td className="right num">{e.done ? window.fmt.eur(e.cost) : <span className="muted">~ {window.fmt.eur(e.cost)}</span>}</td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
                 <div className="kpi-row" style={{ borderTop: "1px solid var(--border-soft)" }}>
@@ -124,7 +138,7 @@ const ProjectDetailPage = ({ id, setRoute }) => {
               <div className="card">
                 <div className="card-head">
                   <div className="card-title">Photos avant / après</div>
-                  <button className="btn btn-sm"><Icon name="camera" size={12} /> Ajouter</button>
+                  <button type="button" className="btn btn-sm" onClick={() => window.AppUI?.notice("L'ajout de photo arrive bientôt.")}><Icon name="camera" size={12} /> Ajouter</button>
                 </div>
                 <div style={{ padding: 18, display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 12 }}>
                   {["avant aile", "avant intérieur", "après aile", "après détailing"].map((lbl, i) => (

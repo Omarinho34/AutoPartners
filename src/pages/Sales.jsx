@@ -6,7 +6,11 @@ const SalesPage = ({ setRoute }) => {
   return (
     <>
       <Topbar crumbs={["Atelier", "Mises en vente"]}
-        actions={<button className="tb-btn tb-btn-primary"><Icon name="tag" size={13} /> Nouvelle mise en vente</button>} />
+        actions={
+          <button type="button" className="tb-btn tb-btn-primary" onClick={() => setRoute({ page: "projects" })}>
+            <Icon name="tag" size={13} /> Nouvelle mise en vente
+          </button>
+        } />
       <div className="content">
         <div className="content-wide">
           <div className="h1">Mises en vente</div>
@@ -34,7 +38,7 @@ const SalesPage = ({ setRoute }) => {
                     </div>
                   </div>
                   <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 8 }}>
-                    <button className="btn btn-primary"><Icon name="upload" size={13} /> Publier l'annonce</button>
+                    <button type="button" className="btn btn-primary" onClick={() => window.AppUI?.notice("La publication d'annonce arrive bientôt.")}><Icon name="upload" size={13} /> Publier l'annonce</button>
                     <button className="btn" onClick={() => setRoute({ page: "projectDetail", id: p.id })}>Voir le projet</button>
                   </div>
                 </div>
@@ -90,9 +94,9 @@ const SaleRow = ({ p, onOpen }) => {
           </div>
         </div>
         <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 8, borderLeft: "1px solid var(--border-soft)" }}>
-          <button className="btn btn-primary">Marquer vendu</button>
+          <button type="button" className="btn btn-primary" onClick={() => window.AppUI?.notice("La clôture de vente arrive bientôt.")}>Marquer vendu</button>
           <button className="btn" onClick={onOpen}>Voir détail</button>
-          <button className="btn btn-ghost btn-sm">Modifier annonce</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => window.AppUI?.notice("La modification d'annonce arrive bientôt.")}>Modifier annonce</button>
         </div>
       </div>
     </div>

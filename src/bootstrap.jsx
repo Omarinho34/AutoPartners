@@ -9,6 +9,11 @@
 // continuent à lire window.X comme avant.
 
 window.PAGES = window.PAGES || {};
+window.AppUI = {
+  notice(message) {
+    window.dispatchEvent(new CustomEvent("app:notice", { detail: { message } }));
+  },
+};
 
 function App() {
   const route = {
@@ -25,6 +30,45 @@ function App() {
       <main className="main" data-screen-label={route.page}>
         <PageComponent setRoute={setRoute} id={route.id} />
       </main>
+      <ToastHost />
+    </div>
+  );
+}
+
+function ToastHost() {
+  const [notice, setNotice] = React.useState(null);
+
+  React.useEffect(() => {
+    let timer = null;
+    const onNotice = (event) => {
+      setNotice(event.detail);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setNotice(null), 2800);
+    };
+    window.addEventListener("app:notice", onNotice);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("app:notice", onNotice);
+    };
+  }, []);
+
+  if (!notice) return null;
+  return (
+    <div style={{
+      position: "fixed",
+      right: 24,
+      bottom: 24,
+      zIndex: 50,
+      maxWidth: 360,
+      padding: "11px 14px",
+      borderRadius: 8,
+      border: "1px solid var(--border)",
+      background: "var(--surface)",
+      color: "var(--fg)",
+      boxShadow: "0 16px 40px rgba(0,0,0,.28)",
+      fontSize: 12.5,
+    }}>
+      {notice.message}
     </div>
   );
 }
