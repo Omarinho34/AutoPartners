@@ -8,6 +8,8 @@
 import express from "express";
 import session from "express-session";
 import cookieParser from "cookie-parser";
+import connectPgSimple from "connect-pg-simple";
+import pg from "pg";
 import path    from "node:path";
 import { fileURLToPath } from "node:url";
 import { api } from "./routes.js";
@@ -27,20 +29,42 @@ if (!SESSION_SECRET) {
   process.exit(1);
 }
 
+const IS_PROD = process.env.NODE_ENV === "production";
+
 const app = express();
+
+// En prod, on est derrière nginx (HTTPS terminé là). On lui fait
+// confiance pour le X-Forwarded-Proto sinon `cookie.secure: true`
+// rejette nos cookies en pensant que la requête arrive en HTTP.
+if (IS_PROD) app.set("trust proxy", 1);
+
+// Store de session :
+//   - dev    → MemoryStore (par défaut, RAM, perdu au restart)
+//   - prod   → Postgres (table session auto-créée, survit aux restarts)
+let sessionStore: session.Store | undefined;
+if (IS_PROD) {
+  const PgStore = connectPgSimple(session);
+  const pool = new pg.Pool({ connectionString: process.env.DATABASE_URL });
+  sessionStore = new PgStore({
+    pool,
+    tableName: "user_sessions",
+    createTableIfMissing: true,
+  });
+}
 
 app.use(express.json());
 app.use(cookieParser());
 app.use(session({
+  store:  sessionStore,           // undefined = MemoryStore en dev
   name:   "garage.sid",
   secret: SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
-  rolling: true,                // prolonge la session à chaque requête
+  rolling: true,                  // prolonge la session à chaque requête
   cookie: {
     httpOnly: true,
     sameSite: "lax",
-    secure:   process.env.NODE_ENV === "production",
+    secure:   IS_PROD,            // HTTPS-only en prod
     maxAge:   7 * 24 * 3600 * 1000, // 7 jours
   },
 }));
