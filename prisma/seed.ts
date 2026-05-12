@@ -45,7 +45,7 @@ async function main() {
   // ── 3. Propositions (annonces en cours de vote) ───────────────────────
   await prisma.proposition.createMany({
     data: [
-      { id: "p-001", title: "Renault Mégane III 1.5 dCi 110", year: 2013, km: 168000, askPrice: 3200, location: "Lille (59)",     source: "Leboncoin", postedBy: "ilyece",  notes: "Embrayage récent, contrôle technique OK. Léger choc aile avant droite.",         status: "vote",     createdAt: ago(2) },
+      { id: "p-001", title: "Renault Mégane III 1.5 dCi 110", year: 2013, km: 168000, askPrice: 3200, location: "Lille (59)",     source: "Leboncoin", postedBy: "ilyece",  notes: "Embrayage récent, contrôle technique OK. Léger choc aile avant droite.",         status: "accepted", createdAt: ago(2), decidedAt: ago(1) },
       { id: "p-002", title: "Peugeot 308 SW 1.6 HDi 115",     year: 2014, km: 142000, askPrice: 4500, location: "Roubaix (59)",   source: "Leboncoin", postedBy: "omar",    notes: "Distribution à faire selon le vendeur. Annonce sérieuse, plusieurs photos.",     status: "vote",     createdAt: ago(5) },
       { id: "p-003", title: "Citroën C3 1.4 HDi",             year: 2011, km: 195000, askPrice: 1900, location: "Tourcoing (59)", source: "Leboncoin", postedBy: "youssef", notes: "Petit prix, première main. Probable courroie à refaire.",                         status: "vote",     createdAt: daysAgo(1) },
       { id: "p-004", title: "Ford Fiesta 1.4 TDCi Trend",     year: 2012, km: 158000, askPrice: 2600, location: "Lens (62)",      source: "Leboncoin", postedBy: "omar",    notes: "Vendeur particulier, factures à l'appui. Pneus neufs.",                           status: "accepted", createdAt: daysAgo(3) },
@@ -86,9 +86,12 @@ async function main() {
   // ── 6. Projets en cours ───────────────────────────────────────────────
   await prisma.project.createMany({
     data: [
-      { id: "v-001", title: "Renault Clio IV 1.5 dCi 90", year: 2014, km: 134500, state: "repair", askPrice: 4200, boughtPrice: 3600, targetSell: 5800, boughtAt: new Date("2026-04-12") },
-      { id: "v-002", title: "Peugeot 208 1.4 HDi Active",  year: 2013, km: 121000, state: "listed", askPrice: 3900, boughtPrice: 3300, targetSell: 5200, boughtAt: new Date("2026-03-28"), listedAt: new Date("2026-04-22"), listingViews: 412, listingMessages: 14, listingFavs: 23 },
-      { id: "v-003", title: "Ford Fiesta 1.4 TDCi",        year: 2012, km: 158000, state: "ready",  askPrice: 2600, boughtPrice: 2200, targetSell: 3800, boughtAt: new Date("2026-04-30"), propositionId: "p-004" },
+      { id: "v-001", title: "Renault Clio IV 1.5 dCi 90", year: 2014, km: 134500, state: "repair",  askPrice: 4200, boughtPrice: 3600, targetSell: 5800, boughtAt: new Date("2026-04-12") },
+      { id: "v-002", title: "Peugeot 208 1.4 HDi Active",  year: 2013, km: 121000, state: "listed",  askPrice: 3900, boughtPrice: 3300, targetSell: 5200, boughtAt: new Date("2026-03-28"), listedAt: new Date("2026-04-22"), listingViews: 412, listingMessages: 14, listingFavs: 23 },
+      { id: "v-003", title: "Ford Fiesta 1.4 TDCi",        year: 2012, km: 158000, state: "ready",   askPrice: 2600, boughtPrice: 2200, targetSell: 3800, boughtAt: new Date("2026-04-30"), propositionId: "p-004" },
+      // Projet créé depuis une proposition validée, achat pas encore confirmé.
+      // boughtPrice/boughtAt restent null jusqu'à la confirmation.
+      { id: "v-004", title: "Renault Mégane III 1.5 dCi",  year: 2013, km: 168000, state: "pending", askPrice: 3200, propositionId: "p-001" },
     ],
   });
 
@@ -104,6 +107,9 @@ async function main() {
       { projectId: "v-003", userId: "omar",    amount:  800 },
       { projectId: "v-003", userId: "ilyece",  amount:  700 },
       { projectId: "v-003", userId: "youssef", amount: 1100 },
+      // v-004 pending : reprend les budgets des votes "in" de p-001
+      { projectId: "v-004", userId: "omar",    amount:  600 },
+      { projectId: "v-004", userId: "ilyece",  amount:  800 },
     ],
   });
 

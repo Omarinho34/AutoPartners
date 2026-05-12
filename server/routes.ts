@@ -37,6 +37,8 @@ api.get("/me", wrap(async (req, res) => {
 }));
 
 api.get("/nav", wrap(async (_req, res) => {
+  // "projects" inclut désormais l'état pending (en attente d'achat) en
+  // plus de repair/ready/listed.
   const [propositions, projects, sales] = await Promise.all([
     prisma.proposition.count({ where: { status: "vote" } }),
     prisma.project.count({ where: { state: { not: "sold" } } }),
@@ -121,13 +123,14 @@ function shapeProject(p: any) {
 
   return {
     id:              p.id,
+    propositionId:   p.propositionId,
     title:           p.title,
     year:            p.year,
     km:              p.km,
     state:           p.state,
-    boughtAt:        frenchDate(p.boughtAt),
+    boughtAt:        p.boughtAt ? frenchDate(p.boughtAt) : null,
     askPrice:        p.askPrice,
-    boughtPrice:     p.boughtPrice,
+    boughtPrice:     p.boughtPrice,                                  // null si pending
     targetSell:      p.targetSell,
     listingDate:     p.listedAt ? frenchDate(p.listedAt) : null,
     listingViews:    p.listingViews,
@@ -177,12 +180,12 @@ api.get("/history", wrap(async (_req, res) => {
       id:          p.id,
       title:       p.title,
       year:        p.year,
-      boughtPrice: p.boughtPrice,
+      boughtPrice: p.boughtPrice ?? 0,
       soldPrice:   p.soldPrice ?? 0,
       expenses:    expensesTotal,
       investments,
-      boughtAt:    frenchDate(p.boughtAt),
-      soldAt:      p.soldAt ? frenchDate(p.soldAt) : "—",
+      boughtAt:    p.boughtAt ? frenchDate(p.boughtAt) : "—",
+      soldAt:      p.soldAt   ? frenchDate(p.soldAt)   : "—",
       daysHeld:    days,
     };
   }));
@@ -284,8 +287,10 @@ api.post("/propositions", wrap(async (req, res) => {
   res.status(201).json({ id: p.id });
 }));
 
-// PATCH /api/propositions/:id
-// Pour l'instant on n'autorise que le changement de status (accept / reject).
+// PATCH /api/propositions/:id  — accepter ou rejeter une annonce.
+// Si status="accepted" : la proposition transitionne en projet "pending"
+// (en attente d'achat). Les votes "in" avec montant > 0 sont copiés dans
+// project_investments comme budget initial.
 api.patch("/propositions/:id", wrap(async (req, res) => {
   const userId = me(req);
   const id     = String(req.params.id);
@@ -293,14 +298,75 @@ api.patch("/propositions/:id", wrap(async (req, res) => {
   if (!["accepted", "rejected"].includes(status)) {
     return res.status(400).json({ error: "status doit être accepted ou rejected" });
   }
-  const p = await prisma.proposition.update({
-    where: { id },
-    data:  { status: status as any, decidedAt: new Date() },
+
+  // Une seule transaction pour éviter une proposition acceptée sans
+  // projet associé en cas de crash.
+  const result = await prisma.$transaction(async (tx) => {
+    const proposition = await tx.proposition.update({
+      where: { id },
+      data:  { status: status as any, decidedAt: new Date() },
+      include: { votes: true },
+    });
+
+    let projectId: string | null = null;
+
+    if (status === "accepted") {
+      // Génère le prochain v-XXX (en sautant les v-hXXX historiques).
+      const last = await tx.project.findMany({
+        where: { id: { startsWith: "v-" }, NOT: { id: { startsWith: "v-h" } } },
+        orderBy: { id: "desc" },
+        take: 1,
+      });
+      const nextNum = last[0] ? Number(last[0].id.slice(2)) + 1 : 1;
+      projectId = `v-${String(nextNum).padStart(3, "0")}`;
+
+      await tx.project.create({
+        data: {
+          id:            projectId,
+          propositionId: proposition.id,
+          title:         proposition.title,
+          year:          proposition.year,
+          km:            proposition.km,
+          state:         "pending",
+          askPrice:      proposition.askPrice,
+          // boughtPrice, boughtAt restent null jusqu'à la confirmation d'achat
+        },
+      });
+
+      // Copie les votes "in" en investments. On garde uniquement les
+      // montants > 0 (un "in" sans montant ne contribue pas au capital).
+      const investments = proposition.votes
+        .filter((v) => v.voteIn === true && v.amount > 0)
+        .map((v) => ({ projectId: projectId!, userId: v.userId, amount: v.amount }));
+
+      if (investments.length > 0) {
+        await tx.projectInvestment.createMany({ data: investments });
+      }
+
+      await tx.activity.create({
+        data: {
+          userId,
+          type:          "task",
+          itemLabel:     `Projet créé : ${proposition.title}`,
+          propositionId: id,
+          projectId,
+        },
+      });
+    } else {
+      await tx.activity.create({
+        data: {
+          userId,
+          type:          "vote",
+          itemLabel:     `${proposition.title} — refusée`,
+          propositionId: id,
+        },
+      });
+    }
+
+    return { projectId };
   });
-  await prisma.activity.create({
-    data: { userId, type: "vote", itemLabel: `${p.title} — ${status}`, propositionId: id },
-  });
-  res.status(204).end();
+
+  res.json(result);
 }));
 
 // POST /api/propositions/:id/vote
@@ -383,6 +449,65 @@ api.post("/projects", wrap(async (req, res) => {
     data: { userId, type: "task", itemLabel: `Acquisition : ${p.title}`, projectId: p.id },
   });
   res.status(201).json({ id: p.id });
+}));
+
+// POST /api/projects/:id/confirm-purchase
+// Transition pending → repair : on enregistre le prix d'achat négocié et
+// la date d'achat, et le projet entre dans le cycle réparation.
+api.post("/projects/:id/confirm-purchase", wrap(async (req, res) => {
+  const userId = me(req);
+  const id     = String(req.params.id);
+  const boughtPrice = asInt(req.body?.boughtPrice);
+  if (boughtPrice <= 0) {
+    return res.status(400).json({ error: "boughtPrice > 0 requis" });
+  }
+  const boughtAtRaw = asStr(req.body?.boughtAt);
+  const boughtAt    = boughtAtRaw ? new Date(boughtAtRaw) : new Date();
+
+  const before = await prisma.project.findUnique({ where: { id } });
+  if (!before) return res.status(404).json({ error: "project not found" });
+  if (before.state !== "pending") {
+    return res.status(409).json({ error: "achat seulement confirmable en pending" });
+  }
+
+  const p = await prisma.project.update({
+    where: { id },
+    data: { state: "repair", boughtPrice, boughtAt },
+  });
+  await prisma.activity.create({
+    data: {
+      userId,
+      type:      "task",
+      itemLabel: `Achat confirmé : ${p.title} — ${boughtPrice} €`,
+      projectId: id,
+    },
+  });
+  res.status(204).end();
+}));
+
+// DELETE /api/projects/:id
+// Annule un projet — autorisé UNIQUEMENT en pending (filet de sécurité :
+// on ne veut pas qu'un clic accidentel efface un projet avec des dépenses
+// et une histoire). Les FK cascade font le ménage : investments, photos,
+// activities (avec project_id deviennent NULL).
+api.delete("/projects/:id", wrap(async (req, res) => {
+  const userId = me(req);
+  const id     = String(req.params.id);
+
+  const before = await prisma.project.findUnique({ where: { id } });
+  if (!before) return res.status(404).json({ error: "project not found" });
+  if (before.state !== "pending") {
+    return res.status(409).json({ error: "seuls les projets en pending peuvent être annulés" });
+  }
+
+  await prisma.$transaction(async (tx) => {
+    await tx.project.delete({ where: { id } });
+    await tx.activity.create({
+      data: { userId, type: "task", itemLabel: `Achat annulé : ${before.title}` },
+    });
+  });
+
+  res.status(204).end();
 }));
 
 // PATCH /api/projects/:id

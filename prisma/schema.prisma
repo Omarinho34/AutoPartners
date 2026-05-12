@@ -124,10 +124,11 @@ model PropositionPhoto {
 // ─── PROJECTS ─────────────────────────────────────────────────────────────
 
 enum ProjectState {
-  repair
-  ready
-  listed
-  sold
+  pending   // créé depuis une proposition validée, achat pas encore confirmé
+  repair    // acheté, en cours de remise en état
+  ready     // remis en état, prêt à être mis en vente
+  listed    // annonce de revente publiée
+  sold      // affaire clôturée
 }
 
 model Project {
@@ -136,14 +137,14 @@ model Project {
   title           String
   year            Int
   km              Int
-  state           ProjectState @default(repair)
+  state           ProjectState @default(pending)
 
-  askPrice        Int          @map("ask_price")      // prix d'annonce vu à l'achat
-  boughtPrice     Int          @map("bought_price")
+  askPrice        Int          @map("ask_price")       // prix d'annonce vu à l'achat
+  boughtPrice     Int?         @map("bought_price")    // null tant que pending
   targetSell      Int?         @map("target_sell")
   soldPrice       Int?         @map("sold_price")
 
-  boughtAt        DateTime     @db.Date @map("bought_at")
+  boughtAt        DateTime?    @db.Date @map("bought_at")   // null tant que pending
   listedAt        DateTime?    @db.Date @map("listed_at")
   soldAt          DateTime?    @db.Date @map("sold_at")
 

@@ -1,12 +1,16 @@
-// ProjectDetail — fiche détaillée d'un projet en cours.
-// Toutes les actions sont câblées :
-//   - cocher / décocher une dépense
-//   - ajouter une dépense (formulaire inline)
-//   - modifier le prix de revente cible
-//   - faire avancer l'état (repair → ready → listed → sold)
+// ProjectDetail — fiche détaillée d'un projet.
+// Deux modes selon p.state :
+//   - "pending" : UI dédiée → confirmer l'achat (prix + date) ou annuler
+//   - autres   : suivi complet (dépenses, ratios, timeline, mise en vente)
 
 const ProjectDetailPage = ({ id, setRoute }) => {
   const p = window.PROJECTS.find(x => x.id === id) || window.PROJECTS[0];
+
+  // Le projet pending n'a pas encore boughtPrice/boughtAt — UI dédiée.
+  if (p && p.state === "pending") {
+    return <PendingProjectView p={p} setRoute={setRoute} />;
+  }
+
   const t = window.projectTotals(p);
   const totalInvest = t.invest;
   const stateInfo = window.STATES[p.state];
@@ -386,6 +390,196 @@ const ProjectDetailPage = ({ id, setRoute }) => {
     </>
   );
 };
+
+// ─── Vue spécifique : projet en attente d'achat ───────────────────────────
+// Affiché tant que p.state === "pending" : confirmer l'achat (prix + date)
+// ou annuler (supprime le projet, garde la proposition d'origine).
+function PendingProjectView({ p, setRoute }) {
+  const totalInvest = Object.values(p.investments).reduce((a, b) => a + b, 0);
+  const today = new Date().toISOString().slice(0, 10);
+
+  const [price, setPrice] = React.useState(String(p.askPrice ?? ""));
+  const [date,  setDate]  = React.useState(today);
+  const [busy,  setBusy]  = React.useState(false);
+
+  async function confirmPurchase(e) {
+    e?.preventDefault?.();
+    const boughtPrice = Number(price);
+    if (!Number.isFinite(boughtPrice) || boughtPrice <= 0) {
+      window.AppUI?.notice("Prix d'achat invalide.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await window.API.postJSON(`/api/projects/${p.id}/confirm-purchase`, {
+        boughtPrice,
+        boughtAt: date,
+      });
+      window.AppUI?.notice("Achat confirmé — projet en réparation.");
+      await window.API.refresh(["project", "projects", "activities", "nav", "monthly"]);
+    } catch (err) {
+      window.AppUI?.notice(`Erreur : ${err.message}`);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function cancelProject() {
+    if (!confirm(
+      `Annuler le projet "${p.title}" ?\n\n` +
+      `Le projet et ses investissements seront définitivement supprimés. ` +
+      `La proposition d'origine reste disponible dans Propositions → Validées.`
+    )) return;
+    setBusy(true);
+    try {
+      await window.API.deleteJSON(`/api/projects/${p.id}`);
+      window.AppUI?.notice("Projet annulé.");
+      setRoute({ page: "projects" });
+    } catch (err) {
+      window.AppUI?.notice(`Erreur : ${err.message}`);
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <Topbar crumbs={["Atelier", "Projets", p.title]}
+        actions={
+          <>
+            <button type="button" className="tb-btn" onClick={cancelProject} disabled={busy}>
+              <Icon name="x" size={13} /> Annuler le projet
+            </button>
+            <button
+              type="button"
+              className="tb-btn tb-btn-primary"
+              onClick={confirmPurchase}
+              disabled={busy || !price}
+            >
+              <Icon name="check" size={13} /> Confirmer l'achat
+            </button>
+          </>
+        } />
+      <div className="content">
+        <div className="content-wide">
+          <button className="btn btn-ghost btn-sm" onClick={() => setRoute({ page: "projects" })}>
+            <Icon name="chev_l" size={12} /> Retour aux projets
+          </button>
+
+          {/* Bandeau d'état */}
+          <div className="card" style={{ marginTop: 14, overflow: "hidden" }}>
+            <div style={{ display: "grid", gridTemplateColumns: "360px 1fr" }}>
+              <div style={{ height: 220 }}><VehPlaceholder label="photo principale" /></div>
+              <div style={{ padding: 22 }}>
+                <div className="hstack">
+                  <Badge tone="warn">En attente d'achat</Badge>
+                  <span className="muted mono" style={{ fontSize: 11.5 }}>· réf {p.id}</span>
+                  {p.propositionId && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ marginLeft: 4 }}
+                      onClick={() => setRoute({ page: "propositionDetail", id: p.propositionId })}
+                    >
+                      Voir la proposition <Icon name="chev_r" size={12} />
+                    </button>
+                  )}
+                </div>
+                <div className="h1" style={{ marginTop: 8 }}>{p.title}</div>
+                <div className="muted" style={{ marginTop: 4 }}>{p.year} · {window.fmt.km(p.km)} · Prix demandé {window.fmt.eur(p.askPrice)}</div>
+
+                <div className="grid grid-3" style={{ marginTop: 18, gap: 18 }}>
+                  <Kpi lbl="Prix demandé"     v={window.fmt.eur(p.askPrice)} sub="prix de l'annonce" />
+                  <Kpi lbl="Budget réuni"     v={window.fmt.eur(totalInvest)} sub={`${Object.keys(p.investments).length} associé${Object.keys(p.investments).length > 1 ? "s" : ""}`} />
+                  <Kpi lbl="Marge vs budget"  v={(totalInvest >= p.askPrice ? "+ " : "") + window.fmt.eur(totalInvest - p.askPrice)} positive={totalInvest >= p.askPrice} />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="grid grid-dash" style={{ gridTemplateColumns: "1.6fr 1fr", marginTop: 18 }}>
+            {/* LEFT : formulaire de confirmation */}
+            <div className="card">
+              <div className="card-head">
+                <div>
+                  <div className="card-title">Confirmer l'achat</div>
+                  <div className="card-sub">Renseigne le prix négocié et la date d'achat</div>
+                </div>
+              </div>
+              <form onSubmit={confirmPurchase} className="card-pad vstack" style={{ gap: 14 }}>
+                <div className="field">
+                  <label className="field-lbl">Prix d'achat négocié</label>
+                  <div className="input-suffix">
+                    <input
+                      type="number"
+                      min={1}
+                      className="input mono"
+                      value={price}
+                      onChange={(e) => setPrice(e.target.value)}
+                      placeholder={String(p.askPrice)}
+                      required
+                    />
+                    <span>€</span>
+                  </div>
+                  <div className="muted" style={{ fontSize: 11.5, marginTop: 4 }}>
+                    Annoncé à {window.fmt.eur(p.askPrice)} — si tu as négocié plus bas, c'est ici.
+                  </div>
+                </div>
+                <div className="field">
+                  <label className="field-lbl">Date d'achat</label>
+                  <input
+                    type="date"
+                    className="input mono"
+                    value={date}
+                    onChange={(e) => setDate(e.target.value)}
+                    required
+                  />
+                </div>
+                <div className="hstack" style={{ marginTop: 4, gap: 8 }}>
+                  <button type="submit" className="btn btn-primary" disabled={busy}>
+                    <Icon name="check" size={13} /> {busy ? "…" : "Confirmer l'achat"}
+                  </button>
+                  <button type="button" className="btn" onClick={cancelProject} disabled={busy}>
+                    <Icon name="x" size={13} /> Annuler le projet
+                  </button>
+                </div>
+                <div className="muted" style={{ fontSize: 11.5, lineHeight: 1.6, marginTop: 4 }}>
+                  Une fois confirmé, le projet passe en réparation. Tu pourras alors enregistrer les dépenses, fixer le prix de revente, puis le mettre en vente.
+                </div>
+              </form>
+            </div>
+
+            {/* RIGHT : récap budget */}
+            <div className="card">
+              <div className="card-head">
+                <div className="card-title">Budget engagé par associé</div>
+                <span className="card-sub">total {window.fmt.eur(totalInvest)}</span>
+              </div>
+              <div style={{ padding: "10px 18px 18px" }}>
+                {window.USERS.map(u => {
+                  const a = p.investments[u.id] || 0;
+                  const ratio = totalInvest ? a / totalInvest : 0;
+                  return (
+                    <div key={u.id} className="vote-row">
+                      <div className="vote-name"><Avatar id={u.id} /><span>{u.name}</span></div>
+                      <div className="vote-bar-wrap">
+                        <div className="vote-bar-fill" style={{ width: (ratio * 100) + "%" }}></div>
+                      </div>
+                      <div className="vote-amt">
+                        {a > 0
+                          ? <>{window.fmt.eur(a)} <span className="muted">· {(ratio * 100).toFixed(0)} %</span></>
+                          : <span className="muted">—</span>}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </>
+  );
+}
 
 window.PAGES = window.PAGES || {};
 window.PAGES.projectDetail = ProjectDetailPage;

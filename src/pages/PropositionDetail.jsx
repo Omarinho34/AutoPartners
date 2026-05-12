@@ -39,14 +39,23 @@ const PropositionDetailPage = ({ id, setRoute }) => {
   }
 
   async function decide(status) {
-    if (!confirm(status === "accepted"
-      ? "Valider l'achat de cette annonce ?"
-      : "Rejeter cette annonce ?")) return;
+    const msg = status === "accepted"
+      ? "Valider cette proposition ? Un projet « en attente d'achat » sera créé avec les budgets votés."
+      : "Rejeter cette annonce ?";
+    if (!confirm(msg)) return;
     setBusyDec(true);
     try {
-      await window.API.patchJSON(`/api/propositions/${p.id}`, { status });
+      const { projectId } = await window.API.patchJSON(
+        `/api/propositions/${p.id}`,
+        { status }
+      );
+      if (status === "accepted" && projectId) {
+        window.AppUI?.notice("Projet créé — confirme l'achat quand la voiture est récupérée.");
+        setRoute({ page: "projectDetail", id: projectId });
+        return;
+      }
       await window.API.refresh(["proposition", "propositions", "activities", "nav"]);
-      window.AppUI?.notice(status === "accepted" ? "Annonce validée." : "Annonce rejetée.");
+      window.AppUI?.notice("Annonce rejetée.");
     } catch (e) {
       window.AppUI?.notice(`Erreur : ${e.message}`);
     } finally {

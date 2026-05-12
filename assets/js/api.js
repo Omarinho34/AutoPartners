@@ -174,20 +174,22 @@
   };
 
   window.STATES = {
-    repair: { label: "En réparation",  cls: "warn"  },
-    ready:  { label: "Prête à vendre", cls: "info"  },
-    listed: { label: "En vente",       cls: "pos"   },
-    sold:   { label: "Vendue",         cls: "plain" },
+    pending: { label: "En attente d'achat", cls: "warn"  },
+    repair:  { label: "En réparation",      cls: "warn"  },
+    ready:   { label: "Prête à vendre",     cls: "info"  },
+    listed:  { label: "En vente",           cls: "pos"   },
+    sold:    { label: "Vendue",             cls: "plain" },
   };
 
   // Réutilisés depuis les pages — calculs côté client basés sur les données
   // fetchées, identiques aux helpers de data.js.
   window.projectTotals = (p) => {
-    const invest    = Object.values(p.investments).reduce((a, b) => a + b, 0);
-    const spent     = p.expenses.filter((e) => e.done).reduce((a, e) => a + e.cost, 0);
-    const planned   = p.expenses.filter((e) => !e.done).reduce((a, e) => a + e.cost, 0);
-    const remaining = invest - p.boughtPrice - spent;
-    const projMargin = (p.targetSell || 0) - p.boughtPrice - spent - planned;
+    const invest     = Object.values(p.investments).reduce((a, b) => a + b, 0);
+    const spent      = p.expenses.filter((e) =>  e.done).reduce((a, e) => a + e.cost, 0);
+    const planned    = p.expenses.filter((e) => !e.done).reduce((a, e) => a + e.cost, 0);
+    const bought     = p.boughtPrice ?? 0;          // 0 si pending
+    const remaining  = invest - bought - spent;
+    const projMargin = (p.targetSell || 0) - bought - spent - planned;
     return { invest, spent, planned, remaining, projMargin };
   };
 
